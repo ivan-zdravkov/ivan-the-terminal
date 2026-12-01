@@ -12,7 +12,7 @@
 ## Kodi for local files (USB drive)
 - First start asks for storage and microphone. Grant storage with `pm grant org.xbmc.kodi android.permission.READ_EXTERNAL_STORAGE` and "All files access" with `appops set --uid org.xbmc.kodi MANAGE_EXTERNAL_STORAGE allow`; without the latter Kodi can't read `.nfo`/`.jpg` next to the videos. Decline the microphone.
 - A USB volume mounts at `/storage/<volume-uuid>/` (`adb shell ls /storage`). With the "Local information only" scraper (`metadata.local`) Kodi skips every file without a `<name>.nfo`; a minimal `<movie><title/><year/></movie>` is enough. Local art: `<name>-fanart.jpg`, `<name>-poster.jpg`.
-- Kodi reads local art only when it first adds an item. To pick up new art, remove the movies from the library (or `MyVideos*.db` with Kodi stopped) and rescan.
+- Kodi reads local art only when it first adds an item, and its startup scan never refreshes items it already has. To pick up new art or `.nfo` changes, stop Kodi, delete the stale rows from `movie` in `MyVideos*.db` (triggers drop their art; `files` and `bookmark` keep play counts and resume points), clear `path.strHash` for the source so the scan doesn't skip the unchanged folder, and start Kodi.
 - Data lives in `/sdcard/Android/data/org.xbmc.kodi/files/.kodi/userdata/` (adb can read and write it; stop Kodi first with `am force-stop`). From Git Bash set `MSYS_NO_PATHCONV=1`, or `/sdcard/...` turns into a Windows path.
 
 ## Why these
