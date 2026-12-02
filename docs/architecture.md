@@ -33,7 +33,7 @@ plugins/<plugin>/skills/<skill>/
 
 Skills that run unattended (timers) use headless `claude -p` with a tool allowlist and a guard hook, logging to `~/.local/state/ivan-the-terminal/<skill>/`.
 
-Skills that report something daily (job-digest, daily-coach) email it to their owner. The headless run sends that one email itself, and its guard lets mail go only to the configured address. Feedback comes back as replies, which the next run reads. There are no servers to keep running: on Windows a Task Scheduler task (`run.py --install-task`) runs them, on Linux a systemd timer.
+Skills that report something daily (job-digest, daily-coach, retro-hunt) email it to their owner. The headless run sends that one email itself, and its guard lets mail go only to the configured address. Feedback comes back as replies, which the next run reads. There are no servers to keep running: on Windows a Task Scheduler task (`run.py --install-task`) runs them, on Linux a systemd timer.
 
 ## Portability
 
