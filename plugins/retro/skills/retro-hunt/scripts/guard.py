@@ -9,6 +9,7 @@
 Listings are written by strangers, so the judge must not be able to run, fetch or write anything.
 """
 import json
+import os
 import re
 import sys
 from html.parser import HTMLParser
@@ -66,7 +67,7 @@ def addresses(value):
 
 
 def inside(work, path):
-    p = Path(path)
+    p = Path(os.path.expanduser(str(path)))  # Claude Code expands ~, so the guard must too
     p = (p if p.is_absolute() else Path(work) / p).resolve()
     return p == Path(work).resolve() or Path(work).resolve() in p.parents
 
@@ -82,8 +83,9 @@ def check(work, allowed, event):
             block("Read needs a file_path")
         if path and not inside(work, path):
             block(f"{tool} only inside {work}")
-        if tool == "Glob" and ".." in str(args.get("pattern", "")):
-            block("Glob patterns stay inside the work dir")
+        pattern = str(args.get("pattern", "")) if tool == "Glob" else ""
+        if ".." in pattern or re.match(r"[~/\\]|[A-Za-z]:", pattern):
+            block("Glob patterns are relative and stay inside the work dir")
     elif tool.endswith("__send_message"):
         if args.get("draftId") or set(args) - SEND_FIELDS:
             block(f"send_message only with {sorted(SEND_FIELDS)}")

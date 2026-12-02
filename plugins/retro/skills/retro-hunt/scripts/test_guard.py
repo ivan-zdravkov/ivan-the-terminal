@@ -33,6 +33,10 @@ class Guard(unittest.TestCase):
         self.assertEqual(2, guard("Read", {"file_path": str(WORK.parent / "SKILL.md")}))
         self.assertEqual(2, guard("Read", {"file_path": str(WORK / ".." / "SKILL.md")}))
         self.assertEqual(2, guard("Glob", {"pattern": "../**"}))
+        self.assertEqual(2, guard("Read", {"file_path": "~/.ssh/id_ed25519"}))
+        for pattern in ("/etc/**", "D:/data/**", "~/**", "\\\\host\\share\\*"):
+            self.assertEqual(2, guard("Glob", {"pattern": pattern}), pattern)
+        self.assertEqual(0, guard("Glob", {"pattern": "photos/*.jpg"}))
         self.assertEqual(2, guard("Grep", {"pattern": "x", "path": str(Path.home())}))
 
     def test_one_recipient_plain_html(self):
