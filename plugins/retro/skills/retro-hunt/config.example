@@ -1,0 +1,24 @@
+# ~/.config/ivan-the-terminal/retro-hunt/config.env
+DIGEST_TO="you@example.com"      # the ONLY address the judge may email (the guard enforces it)
+MODEL="claude-sonnet-5-5"
+RUN_AT="09:00,19:00"             # Task Scheduler triggers (`run.py --install-task`)
+HUNT_NAME="Mega Drive hunt"      # email subject prefix
+WANT_DIR="~/Emulation/roms/genesis"    # every game in this folder is wanted (unless wants.txt says owned)
+CAP_EUR="20"                     # default price cap in euros
+QUERIES="sega mega drive|mega drive|сега мега драйв|sega genesis"   # OLX.bg + Bazar.bg searches
+FB_MARKETPLACE="https://www.facebook.com/marketplace/<city>/search/?query={q}&sortBy=creation_time_descend"  # empty: skip
+FB_QUERIES="sega mega drive|sega игри|mega drive"
+FB_GROUPS="https://www.facebook.com/groups/<id>/|https://www.facebook.com/groups/<id>/"   # empty: skip
+# MAX_PHOTOS="40"  MAX_DETAILS="60"  MAX_FB_ITEMS="12"   # per-run budgets; the rest waits for the next run
+
+# ~/.config/ivan-the-terminal/retro-hunt/wants.txt
+# Aladdin* = owned                       # * = every title starting with it
+# Sonic The Hedgehog = owned             # exact: Sonic 2 and 3 stay wanted
+# Streets of Rage* = 40                  # favourites get a higher cap
+# Teenage Mutant Ninja Turtles - The Hyperstone Heist = 60
+
+# ~/.config/ivan-the-terminal/retro-hunt/profile.md  (inserted into the judge's prompt)
+# ## Collector     who, which console (model, region, mods), what they already own
+# ## What counts   originals only; condition rules (CIB / boxed / loose); region compatibility; the top-wanted game
+# ## Prices        caps and how far over still counts ("negotiate")
+# ## Location      where sellers may be; home city (marked "pickup")
