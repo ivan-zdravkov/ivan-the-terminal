@@ -137,8 +137,8 @@ def keep(listing, wants):
     """Worth the judge's time: names a wanted game, or is a multi-game lot of the system's games."""
     title, text = listing["title"], f"{listing['title']} {listing.get('description', '')}"
     listing["hits"] = hits(text, wants)
-    if listing["source"] == "Facebook group":  # a post has no real title: judge the whole text
-        return bool(CONTEXT.search(text)) and bool(listing["hits"] or LOT.search(text))
+    if listing["source"] == "Facebook group":  # retro groups rarely name the system; a post has no real title
+        return bool(listing["hits"]) or bool(CONTEXT.search(text) and LOT.search(text))
     if not title_ok(listing, wants) or not CONTEXT.search(text):
         return False
     return bool(listing["hits"]) or bool(LOT.search(title))
@@ -271,14 +271,17 @@ def bazar_details(listing, notes):
 # --- Facebook (Playwright + the installed Edge, on a profile the user logged into once) -----------------------------
 
 def edge(p, profile, headless):
+    # Headless gets a tall fixed page (more cards per scroll); a visible window follows the real screen, or dialogs
+    # such as the cookie banner end up below it
+    size = {"viewport": {"width": 1280, "height": 1600}} if headless else {"no_viewport": True,
+                                                                          "args": ["--start-maximized"]}
     ctx = p.chromium.launch_persistent_context(str(profile), channel="msedge", headless=headless, locale="bg-BG",
-                                               viewport={"width": 1280, "height": 1600})
+                                               **size)
     ua = ctx.pages[0].evaluate("navigator.userAgent") if ctx.pages else ""
     if "Headless" in ua:  # Facebook serves headless browsers a degraded page
         ctx.close()
         ctx = p.chromium.launch_persistent_context(str(profile), channel="msedge", headless=headless, locale="bg-BG",
-                                                   viewport={"width": 1280, "height": 1600},
-                                                   user_agent=ua.replace("Headless", ""))
+                                                   user_agent=ua.replace("Headless", ""), **size)
     return ctx
 
 
@@ -292,23 +295,32 @@ def scroll(page, times):
         page.wait_for_timeout(1800)
 
 
+BADGES = re.compile(r"^(just listed|току-що обявен\w*|partner listing|sponsored|спонсорирано)$", re.I)
+# Facebook pads posts with hidden "Facebook" spans and UI words; none of it is the seller's text
+UI_LINES = {"facebook", "·", "follow", "последване", "like", "comment", "share", "харесвам", "коментар", "споделяне",
+            "admin", "администратор", "very responsive", "see more", "виж още", "top contributor", "anonymous member"}
+
+
 def parse_card(href, text, img):
     """A Marketplace search card: price line(s), then title, then location."""
     m = re.search(r"/marketplace/item/(\d+)", href)
-    lines = [l.strip() for l in (text or "").splitlines() if l.strip()]
-    prices = [l for l in lines if re.match(r"^(€|bgn|лв|\d[\d\s.,]*\s*(€|лв|bgn|eur)|free|безплат)", l, re.I)]
+    lines = [l.strip() for l in (text or "").splitlines() if l.strip() and not BADGES.match(l.strip())]
+    prices = [l for l in lines if re.match(r"^(€|\$|bgn|лв|\d[\d\s.,]*\s*(€|лв|bgn|eur)|free|безплат)", l, re.I)]
     rest = [l for l in lines if l not in prices]
     if not (m and rest):
         return None
     return {"key": f"fbm:{m.group(1)}", "source": "Facebook Marketplace",
             "url": f"https://www.facebook.com/marketplace/item/{m.group(1)}/", "title": rest[0],
             "city": rest[-1] if len(rest) > 1 else "", "price_eur": price_eur(prices[0]) if prices else None,
-            "posted": "", "photo_urls": [img] if img.startswith("https://") else []}
+            "price_shown": prices[0] if prices else "", "posted": "",
+            "photo_urls": [img] if img.startswith("https://") else []}
 
 
 def parse_post(group, href, text, imgs):
-    lines = [l.strip() for l in (text or "").splitlines() if l.strip()]
+    lines = [l.strip() for l in (text or "").splitlines() if l.strip() and l.strip().lower() not in UI_LINES]
     body = short("\n".join(lines))
+    if len(body) < 30:  # the feed's sort bar, an empty shell
+        return None
     m = re.search(r"/(?:posts|permalink)/(\d+)|story_fbid=(\d+)|multi_permalinks=(\d+)|/marketplace/item/(\d+)", href or "")
     post_id = next((g for g in m.groups() if g), None) if m else None
     key = post_id or hashlib.sha1(body[:300].encode()).hexdigest()[:16]
@@ -372,8 +384,9 @@ def facebook(job, alerts, notes):
                         b.click(timeout=1000)
                     except Exception:  # noqa: BLE001 - a button that scrolled away is fine to skip
                         pass
-            posts = [parse_post(group, p["href"], p["text"], p["imgs"]) for p in page.evaluate(POSTS_JS)]
-            found.update((p["key"], p) for p in posts if p["description"])
+            posts = [p for p in (parse_post(group, p["href"], p["text"], p["imgs"]) for p in page.evaluate(POSTS_JS))
+                     if p]
+            found.update((p["key"], p) for p in posts)
             if not posts:
                 notes.append(f"Facebook group {group}: no posts found (layout change?)")
     except Exception as e:  # noqa: BLE001 - Facebook changes often; the other sources still count
@@ -390,7 +403,9 @@ def fb_details(session, listing, notes):
         main = page.locator("[role=main]")
         text = main.first.inner_text(timeout=5000) if main.count() else page.inner_text("body")
         at = text.find(listing["title"])
-        listing["description"] = short(text[at:] if at >= 0 else text)
+        text = text[at:] if at >= 0 else text
+        end = re.search(r"\n(Seller information|Информация за продавача|Related searches|Свързани търсения)", text)
+        listing["description"] = short(text[:end.start()] if end else text)
         imgs = page.eval_on_selector_all("[role=main] img", "els => els.filter(i => i.naturalWidth > 300).map(i => i.src)")
         listing["photo_urls"] = [i for i in imgs if i.startswith("https://")][:3] or listing["photo_urls"]
         return True

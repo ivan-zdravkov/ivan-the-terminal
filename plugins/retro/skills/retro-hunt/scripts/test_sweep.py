@@ -131,11 +131,24 @@ class Facebook(unittest.TestCase):
         self.assertEqual(("fbm:123", "Streets of Rage 2", "Sofia", 25.0),
                          (card["key"], card["title"], card["city"], card["price_eur"]))
 
+    def test_card_badges_and_shown_price(self):
+        card = sweep.parse_card("https://www.facebook.com/marketplace/item/9/", "BGN12\nJust listed\nИгри за Sega\nSofia", "")
+        self.assertEqual(("Игри за Sega", "BGN12", 6.14), (card["title"], card["price_shown"], card["price_eur"]))
+
     def test_post_without_permalink_gets_a_stable_key(self):
-        a = sweep.parse_post("https://www.facebook.com/groups/42/", "", "Name\nПродавам Comix Zone 30лв", [])
-        b = sweep.parse_post("https://www.facebook.com/groups/42/", "", "Name\nПродавам Comix Zone 30лв", [])
+        text = "Facebook\nFacebook\nName\n·\nFollow\n·\nПродавам Comix Zone 30лв, пишете"
+        a = sweep.parse_post("https://www.facebook.com/groups/42/", "", text, [])
+        b = sweep.parse_post("https://www.facebook.com/groups/42/", "", text, [])
         self.assertEqual(a["key"], b["key"])
         self.assertEqual(15.34, a["price_eur"])
+        self.assertEqual("Name\nПродавам Comix Zone 30лв, пишете", a["description"])
+        self.assertIsNone(sweep.parse_post("https://www.facebook.com/groups/42/", "", "sort group feed by\nNew posts", []))
+
+    def test_group_posts_need_no_system_name_when_they_name_a_wanted_game(self):
+        post = {"source": "Facebook group", "title": "x", "description": "1. Golden Axe 2 - 30 евро"}
+        other = {"source": "Facebook group", "title": "x", "description": "Продавам PS2 с 20 игри"}
+        self.assertTrue(sweep.keep(post, wants()))
+        self.assertFalse(sweep.keep(other, wants()))
 
 
 class Changes(unittest.TestCase):
