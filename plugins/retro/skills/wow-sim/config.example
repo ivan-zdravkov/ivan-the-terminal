@@ -1,0 +1,24 @@
+{
+  "_comment": "Copy to ~/.config/ivan-the-terminal/wow-sim/profile.json. Weapons are looked up on Wowhead Forever by name or id.",
+  "class": "rogue",
+  "level": 53,
+  "talent_points": 51,
+  "attack_power": 500,
+  "crit": 10.0,
+  "talent_crit_on_sheet": 0,
+  "dodge": 15.0,
+  "talent_dodge_on_sheet": 0,
+  "hit": 0,
+  "stone": "dense",
+  "poisons": {"mh": "instant", "oh": "deadly"},
+  "equipped": {"mh": "Example Dagger", "oh": "Example Sword"},
+  "weapons": [
+    {"name": "Example Dagger", "enchant": "fiery"},
+    {"name": "Example Sword", "enchant": "fiery"}
+  ],
+  "builds": {
+    "hemo-combat:my current": "https://www.wowhead.com/forever/talent-calc/rogue/<hash><assassination>-<combat>-<subtlety>"
+  },
+  "assume": {},
+  "preferences": ["one button, no modifier keys", "finishers by hand"]
+}
