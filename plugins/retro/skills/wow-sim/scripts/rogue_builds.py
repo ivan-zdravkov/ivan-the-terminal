@@ -35,6 +35,13 @@ ARCHETYPES = {
         ("Elusiveness", 2), ("Preparation", 1), ("Heightened Senses", 2), ("Master of Deception", 3),
         ("Boot Knife", 5), ("Death Mark", 1)] + COMBAT_CORE[:11] + [("Lightning Reflexes", 5)]),
     # Mutilate + Seal Fate + Improved Expose Armor (daggers in both hands).
+    # Combat daggers: Backstab from behind (Puncturing Wounds), Sinister Strike from the front, Expose Armor kept up.
+    "combat-daggers": dict(builder="Sinister Strike", talents=[
+        ("Coup de Grace", 3), ("Efficient Strikes", 2), ("Puncturing Wounds", 3), ("Precision", 3),
+        ("Composure", 2), ("Endurance", 2), ("Aggression", 3), ("Flawless Execution", 1), ("Weapon Expertise", 2),
+        ("Dual Wield Specialization", 2), ("Hack and Slash", 5), ("Blade Flurry", 1), ("Flash of Steel", 5),
+        ("Adrenaline Rush", 1), ("Malice", 5), ("Remorseless Attacks", 2), ("Improved Expose Armor", 2),
+        ("Lethality", 2), ("Improved Slice and Dice", 3), ("Vigor", 2)]),
     "mutilate": dict(builder="Mutilate", talents=[
         ("Malice", 5), ("Ruthlessness", 3), ("Improved Expose Armor", 2), ("Remorseless Attacks", 2),
         ("Lethality", 2), ("Vigor", 1), ("Improved Poisons", 5), ("Relentless Strikes", 5), ("Venom", 1),
@@ -69,4 +76,9 @@ def macros(arch, ranks, scen_kind):
             out["Backstab"] = dict(lines=top + [("cast", "Backstab"), ("cast", b)], finish=evis)
     if ranks.get("Improved Expose Armor"):
         out["Expose at 5"] = dict(lines=top + [("seq", [b, b, "Expose Armor"]), ("cast", b)], finish=evis)
+    if scen_kind != "open":
+        keep_ea = [("Expose Armor", 5, "down")] + evis
+        out["Expose kept up"] = dict(lines=top + [("cast", b)], finish=keep_ea)
+        if b != "Mutilate":
+            out["Backstab, Expose kept up"] = dict(lines=top + [("cast", "Backstab"), ("cast", b)], finish=keep_ea)
     return out

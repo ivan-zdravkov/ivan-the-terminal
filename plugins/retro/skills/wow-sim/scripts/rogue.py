@@ -418,6 +418,8 @@ class Sim:
                 continue
             if cond == "down" and name == "Rupture" and self.rup[0] > 0:
                 continue
+            if cond == "down" and name == "Expose Armor" and self.t < self.ea_until - 1:
+                continue
             if name in ("Rupture",) and not self.bleeds_ok:
                 continue
             return name

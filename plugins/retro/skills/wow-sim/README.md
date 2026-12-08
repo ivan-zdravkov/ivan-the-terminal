@@ -21,7 +21,7 @@ which hand.
 | Profile | Your level, talent points, attack power, crit, dodge, hit, weapons (looked up on Wowhead Forever by name), stones and poisons. The skill asks for anything missing before every run, or reads your armory page. |
 | Builds | Archetypes are talent priority lists spent legally at your point total (tier gates, prerequisites), plus your own talent-calc links. |
 | Weapons | Every legal main-hand/off-hand pair. Mutilate needs two daggers; Ambush, Backstab and the Hemorrhage/Ghostly Strike dagger bonus need a main-hand dagger. |
-| Macros | Variants per build: plain builder spam, stealth openers (Ambush, Garrote, Cheap Shot, Ghostly Strike → Garrote), early Slice and Dice, Expose Armor at 5 points, and for dungeons Slice and Dice or Rupture kept up. Always one button with `/cast [combat] Shank` and `/cast Riposte`, never modifier keys. |
+| Macros | Variants per build: plain builder spam, stealth openers (Ambush, Garrote, Cheap Shot, Ghostly Strike → Garrote), early Slice and Dice, Expose Armor at 5 points, and for dungeons Slice and Dice, Rupture or Expose Armor kept up. Always one button with `/cast [combat] Shank` and `/cast Riposte`, never modifier keys. |
 | Monte Carlo | 500 open-world kills (3,500 HP mob of your level, in front of you, stealth opener, chain pulling) and 40 dungeon boss fights (+3 levels, from behind, 90 s, cooldowns at the pull). |
 | Output | Time to kill ± spread, DPS and "hits taken" (survivability) per build, the best macro written out, and the same build against poison-immune and bleed-immune targets. |
 
