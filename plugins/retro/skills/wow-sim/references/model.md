@@ -34,7 +34,8 @@ is an assumption, either because Wowhead doesn't publish it or because Classic d
 - **Dungeon:**
   - boss 3 levels higher, rogue behind it, 90 s fight
   - Adrenaline Rush and Blade Flurry at the pull, no stealth opener
-  - no raid debuffs (a warrior's Sunder Armor would replace Expose Armor)
+  - no raid debuffs: "Expose kept up" assumes no warrior is stacking Sunder Armor, which doesn't stack with
+    Expose Armor and is bigger (2,250 at 5 stacks)
 - **Immune runs:**
   - no poisons: no poison damage, and no bonus for Mutilate's poisoned-target +50%
   - no bleeds: no Garrote or Rupture damage
