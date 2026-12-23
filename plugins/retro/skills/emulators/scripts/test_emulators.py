@@ -257,6 +257,19 @@ class Controllers(unittest.TestCase):
             emulators.main(["stay", "pause", "--user", "G/user"])
             self.assertEqual((run.call_args[0][0].action, run.call_args[0][0].command), ("pause", []))
 
+    def test_stay_one_worker_at_a_time_and_stale_locks_expire(self):
+        import stay
+        with tempfile.TemporaryDirectory() as t:
+            lock = stay.take_lock(t)
+            self.assertTrue(lock.is_file())
+            self.assertIsNone(stay.take_lock(t))  # Apollo's command and resume command race at launch
+            self.assertIsNotNone(stay.take_lock(t, now=lock.stat().st_mtime + stay.LOCK_STALE + 1))
+
+    def test_stay_worker_runs_detached_work_with_the_same_command(self):
+        import stay
+        argv = stay.worker_argv(Path("emulators.py"), "G/user", ["G/g.exe", "-f"])
+        self.assertEqual(argv[1:], ["-I", "emulators.py", "stay", "work", "--user", "G/user", "--", "G/g.exe", "-f"])
+
     def test_stay_up_needs_the_builds_own_exe(self):
         with tempfile.TemporaryDirectory() as t:
             user = Path(t) / "Game" / "user"

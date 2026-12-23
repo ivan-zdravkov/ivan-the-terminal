@@ -87,18 +87,19 @@ Streaming a game normally means a cold start every time: shaders, title screen, 
 
 | Apollo hook | Command | What it does |
 |---|---|---|
-| app command | `stay up --user "<folder>\user" -- "<folder>\game.exe" <args>` | game running: resume it; else start it through a Task Scheduler task (normal priority, no time limit), so it isn't Apollo's child process and a quit can't kill it. Before the first start it turns on Eden's *pause when in background* and *mute when in background* and binds player 1 to Moonlight's pad. Exits at once, so Apollo treats it as a launcher (`auto-detach`) |
-| resume (`state-cmd` do) | `stay resume --user …` | normal priority, restore the window, move it onto the primary display (the stream's virtual display), focus it: Eden carries on |
+| app command and resume (`state-cmd` do) | `stay up --user "<folder>\user" -- "<folder>\game.exe" <args>` | returns at once (Apollo ends a session whose command runs on and then exits) and leaves the rest to a detached `stay work`. Game running and responsive: restore it, move it onto the primary display (the stream's virtual display), normal priority, focus it, and Eden carries on. Hung for 15 s: close it and start it again. Not running: start it through a Task Scheduler task (normal priority, no time limit), so it isn't Apollo's child process and a quit can't kill it, then focus its window once it appears (Eden pauses itself when it boots without focus). Before a start it turns on Eden's *pause when in background* and *mute when in background* and binds player 1 to Moonlight's pad |
 | pause (`state-cmd` undo) and quit (`prep-cmd` undo) | `stay pause --user …` | minimize it (Eden pauses emulation and audio) and drop it to idle priority. It keeps its memory |
 
-Add it through add-game `--batch` with `--no-steam`. The launcher is Python and the game's own command comes after `--`:
+Every call into the game's window is asynchronous, so a hung game can't hang the command, and Apollo with it: Apollo waits for prep undo commands and keeps the virtual display, with the mouse trapped inside it, until they finish. Each step goes to `<folder>\user\log\itt-stay.log`, and one worker runs per game at a time (`itt-stay.lock`).
+
+Add it through add-game `--batch` with `--no-steam`. Use `pythonw.exe`, so no console windows pop up on the stream. The game's own command comes after `--`:
 
 ```json
-[{"launcher": "<python.exe>", "name": "Game",
-  "args": "-I \"<emulators.py>\" stay up --user \"C:\Games\Game\user\" -- \"C:\Games\Game\game.exe\" -f -g \"C:\Games\Game\games\game.nup\"",
-  "prep": [{"do": "", "undo": "\"<python.exe>\" -I \"<emulators.py>\" stay pause --user \"C:\Games\Game\user\""}],
-  "state": [{"do": "\"<python.exe>\" -I \"<emulators.py>\" stay resume --user \"C:\Games\Game\user\"",
-             "undo": "\"<python.exe>\" -I \"<emulators.py>\" stay pause --user \"C:\Games\Game\user\""}]}]
+[{"launcher": "<pythonw.exe>", "name": "Game",
+  "args": "-I \"<emulators.py>\" stay up --user \"C:\\Games\\Game\\user\" -- \"C:\\Games\\Game\\game.exe\" -f -g \"C:\\Games\\Game\\games\\game.nup\"",
+  "prep": [{"do": "", "undo": "\"<pythonw.exe>\" -I \"<emulators.py>\" stay pause --user \"C:\\Games\\Game\\user\""}],
+  "state": [{"do": "\"<pythonw.exe>\" <the same arguments as args>",
+             "undo": "\"<pythonw.exe>\" -I \"<emulators.py>\" stay pause --user \"C:\\Games\\Game\\user\""}]}]
 ```
 
 - The pad stays bound to Moonlight's virtual pad, since Eden only reads bindings at start, and it picks the pad up again on every reconnect. To play at the desk: close the game, `pad desk --user …`, start it from Steam.
