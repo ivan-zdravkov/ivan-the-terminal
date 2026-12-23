@@ -688,37 +688,55 @@ def cmd_saves(args, conf):
 
 
 def cmd_stay(args, conf):
-    """Keep a portable Eden-based build running between Moonlight streams. Apollo runs `up` as the app's command
-    (resumes the running game, or starts it outside Apollo so a quit can't close it), `resume`/`pause` as its
-    state commands and `pause` as its prep undo."""
+    """Keep a portable Eden-based build running between Moonlight streams. Apollo runs `up` as the app's command and
+    as its resume command, `pause` as its pause command and prep undo. `up` returns at once (Apollo ends a session
+    whose command runs on and then exits) and leaves the work to a detached `work` worker: resume the running game,
+    restart it when it stays hung, or start it outside Apollo so a quit can't close it."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))  # Apollo runs this with -I: no script dir on the path
     import stay
     user = Path(os.path.expanduser(args.user))
     folder = user.parent
+    if folder.parent == folder or folder.resolve() == Path.home().resolve():  # stay may close what runs from it
+        die(f"--user must be a game's own user folder, not {user}")
     if args.action == "pause":
-        print(f"stay: {len(stay.pause(folder))} window(s) of {folder} paused")
+        wins = stay.pause(folder)
+        stay.log(user, f"pause: {stay.describe(wins)}")
+        print(f"stay: {len(wins)} window(s) of {folder} paused")
         return
-    if args.action == "resume" or stay.windows(folder):
+    if args.action == "resume":
         print(f"stay: {len(stay.resume(folder))} window(s) of {folder} resumed")
         return
     command = args.command
     exe = Path(os.path.expanduser(command[0])) if command else None
     cfg = user / "config" / "qt-config.ini"
     if not (exe and exe.is_file() and stay.inside(exe, folder)):
-        die(f"up needs the game's command after --: the build's executable in {folder}, then its arguments")
+        die(f"{args.action} needs the game's command after --: the build's executable in {folder}, then its arguments")
     if not cfg.is_file():
         die(f"{user}: no config/qt-config.ini - run that build once first")
-    # Eden pauses emulation (and audio) while its window is in the background: a minimized game costs nothing
-    text = set_ini(cfg.read_text(encoding="utf-8"), "UI",
-                   {"pauseWhenInBackground\\default": "false", "pauseWhenInBackground": "true"})
-    write_if_changed(cfg, set_ini(text, "Audio",
-                                  {"muteWhenInBackground\\default": "false", "muteWhenInBackground": "true"}))
-    p = Paths(conf)
-    p.eden_user = user
-    eden_bind_pad(p, conf.get("SWITCH_PAD_STREAM") or VIRTUAL_X360,
-                  {k: v for k, v in conf.items() if k != "SWITCH_HANDHELD"})
-    stay.launch(exe, subprocess.list2cmdline(command[1:]), folder)
-    print(f"stay: started {exe.name} outside Apollo (task \"{stay.task_name(folder)}\")")
+    if args.action == "up":
+        stay.spawn(stay.worker_argv(Path(__file__).resolve(), user, command))
+        print(f"stay: worker started for {folder}")
+        return
+    lock = stay.take_lock(user)
+    if not lock:
+        return stay.log(user, "work: another worker is already on it")
+    try:
+        if not stay.processes(folder):  # Eden reads (and on exit rewrites) its config: only touch it while closed
+            # Eden pauses emulation (and audio) while its window is in the background: minimized costs nothing
+            text = set_ini(cfg.read_text(encoding="utf-8"), "UI",
+                           {"pauseWhenInBackground\\default": "false", "pauseWhenInBackground": "true"})
+            write_if_changed(cfg, set_ini(text, "Audio",
+                                          {"muteWhenInBackground\\default": "false", "muteWhenInBackground": "true"}))
+            p = Paths(conf)
+            p.eden_user = user
+            eden_bind_pad(p, conf.get("SWITCH_PAD_STREAM") or VIRTUAL_X360,
+                          {k: v for k, v in conf.items() if k != "SWITCH_HANDHELD"})
+        stay.log(user, f"work: {stay.work(user, exe, subprocess.list2cmdline(command[1:]))}")
+    except Exception as e:  # a detached worker has nowhere else to report
+        stay.log(user, f"work failed: {e!r}")
+        raise
+    finally:
+        lock.unlink(missing_ok=True)
 
 
 def set_yaml(text, want):
@@ -1031,7 +1049,7 @@ def main(argv):
     sv.add_argument("--user", required=True, help="user folder of a portable Eden-based build (close it first)")
     sv.add_argument("--system", default="switch", choices=("switch", "switch2"), help="saves/<system> to keep them in")
     st = sub.add_parser("stay")
-    st.add_argument("action", choices=("up", "pause", "resume"))
+    st.add_argument("action", choices=("up", "pause", "resume", "work"))
     st.add_argument("--user", required=True, help="user folder of a portable Eden-based build")
     st.epilog = "up: -- <the build's exe> <its arguments>, started when it isn't running"
     # the game's own command line follows `--`; split it off first, argparse can't mix it with options
