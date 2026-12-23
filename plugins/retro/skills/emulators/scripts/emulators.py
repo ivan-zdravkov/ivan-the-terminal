@@ -688,6 +688,11 @@ def cmd_saves(args, conf):
     print(f"saves: user {slot + 1} is profile {owner}{'' if changed else ' (already)'}")
 
 
+def game_folder(folder):
+    """stay closes everything that runs from the folder: never a drive root or the home folder."""
+    return folder.parent != folder and folder.resolve() != Path.home().resolve()
+
+
 def cmd_stay(args, conf):
     """Keep a portable Eden-based build running between Moonlight streams. Apollo runs `up` as the app's command and
     as its resume command, `pause` as its pause command and prep undo. `up` returns at once (Apollo ends a session
@@ -700,8 +705,8 @@ def cmd_stay(args, conf):
         close = stay.others(json.loads(apps.read_text(encoding="utf-8")).get("apps", []),
                             os.environ.get("APOLLO_APP_UUID", ""), os.environ.get("SUNSHINE_APP_NAME", ""))
         for other in close or []:
-            folder = Path(other).parent
-            if folder.parent != folder and stay.processes(folder):
+            folder = Path(os.path.expanduser(other)).parent
+            if game_folder(folder) and stay.processes(folder):
                 gone = stay.kill(folder)
                 stay.log(other, f"switch: {os.environ.get('SUNSHINE_APP_NAME')} starts, closed "
                                 f"{sorted(Path(i).name for i in gone.values())}")
@@ -711,7 +716,7 @@ def cmd_stay(args, conf):
         die(f"stay {args.action} needs --user")
     user = Path(os.path.expanduser(args.user))
     folder = user.parent
-    if folder.parent == folder or folder.resolve() == Path.home().resolve():  # stay may close what runs from it
+    if not game_folder(folder):
         die(f"--user must be a game's own user folder, not {user}")
     if args.action == "pause":
         wins = stay.pause(folder)
