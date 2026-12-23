@@ -8,7 +8,7 @@ import re
 import subprocess
 import tempfile
 import time
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from xml.sax.saxutils import escape
 
 TASK_FOLDER = "ivan-the-terminal"
@@ -18,7 +18,7 @@ WS_CAPTION = 0x00C00000
 
 
 def task_name(folder):
-    return f"{TASK_FOLDER}\\stay {re.sub(r'[^A-Za-z0-9 ._-]', '', Path(folder).name).strip()}"
+    return f"{TASK_FOLDER}\\stay {re.sub(r'[^A-Za-z0-9 ._-]', '', PureWindowsPath(folder).name).strip()}"
 
 
 def task_xml(exe, args, cwd):
