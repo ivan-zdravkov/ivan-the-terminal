@@ -696,6 +696,8 @@ def cmd_stay(args, conf):
     import stay
     user = Path(os.path.expanduser(args.user))
     folder = user.parent
+    if folder.parent == folder or folder.resolve() == Path.home().resolve():  # stay may close what runs from it
+        die(f"--user must be a game's own user folder, not {user}")
     if args.action == "pause":
         wins = stay.pause(folder)
         stay.log(user, f"pause: {stay.describe(wins)}")
