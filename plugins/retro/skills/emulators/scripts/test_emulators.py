@@ -101,6 +101,17 @@ class EdenProfile(unittest.TestCase):
         self.assertEqual(data[0x10:0x10 + 0xC8], other[0x10:0x10 + 0xC8])
         self.assertEqual(emulators.profiles_dat(data, self.UUID, "Player")[1:], (1, False))
 
+    def test_adopt_swaps_the_current_users_uuid_in_place(self):
+        bundle, _, _ = emulators.profiles_dat(None, "0" * 31 + "1", "Eden")
+        data, changed = emulators.adopt_profile(bundle, 0, self.UUID, "Player")
+        self.assertTrue(changed)
+        lo, hi = struct.unpack_from("<QQ", data, 0x10)
+        self.assertEqual(f"{hi:016X}{lo:016X}", self.UUID)
+        self.assertEqual(data[0x10 + 0x28:0x10 + 0x2E], b"Player")
+        self.assertEqual(emulators.adopt_profile(data, 0, self.UUID, "Player"), (data, False))
+        with self.assertRaises(SystemExit):  # the owner is another user: switching is Ivan's call
+            emulators.adopt_profile(emulators.profiles_dat(bundle, self.UUID, "Player")[0], 0, self.UUID, "Player")
+
     def test_profiles_from_save_folders(self):
         with tempfile.TemporaryDirectory() as t:
             base = Path(t) / "0000000000000000"
@@ -177,6 +188,47 @@ class Controllers(unittest.TestCase):
             self.assertFalse((user / "config" / "custom").exists())  # handheld games belong to Eden itself
             with self.assertRaises(SystemExit):
                 emulators.cmd_pad(types.SimpleNamespace(which="desk", user=str(Path(t) / "missing")), conf)
+
+    def test_saves_moves_a_portable_build_into_the_library(self):
+        owner, bundle = "A" * 32, "B" * 32
+        with tempfile.TemporaryDirectory() as t:
+            (Path(t) / "saves" / "switch" / "0000000000000000" / owner).mkdir(parents=True)
+            user = Path(t) / "Game" / "user"
+            (user / "config").mkdir(parents=True)
+            (user / "config" / "qt-config.ini").write_text("[System]\ncurrent_user=0\n", encoding="utf-8")
+            dat = user / "nand" / "system" / "save" / "8000000000000010" / "su" / "avators" / "profiles.dat"
+            dat.parent.mkdir(parents=True)
+            dat.write_bytes(emulators.profiles_dat(None, bundle, "Eden")[0])
+            game = user / "nand" / "user" / "save" / "0000000000000000" / bundle / "0400000000001000"
+            game.mkdir(parents=True)
+            (game / "slot.sav").write_text("progress", encoding="utf-8")
+            conf = {"EMULATION_ROOT": t, "EMU_DIR": t, "SWITCH_PROFILE": "", "SWITCH_USER": "Player"}
+            args = types.SimpleNamespace(user=str(user), system="switch2")
+            try:
+                emulators.cmd_saves(args, conf)
+            except OSError as e:  # symlinks need Developer Mode on Windows CI / unprivileged runners
+                self.skipTest(f"no link privilege: {e}")
+            moved = Path(t) / "saves" / "switch2" / "0000000000000000" / owner / "0400000000001000" / "slot.sav"
+            self.assertEqual(moved.read_text(encoding="utf-8"), "progress")
+            self.assertTrue(emulators.is_link(user / "nand" / "user" / "save"))
+            self.assertTrue((user / "nand" / "user" / "save.bak-itt" / "0000000000000000" / bundle).is_dir())
+            lo, hi = struct.unpack_from("<QQ", dat.read_bytes(), 0x10)
+            self.assertEqual(f"{hi:016X}{lo:016X}", owner)
+            emulators.cmd_saves(args, conf)  # re-run is a no-op
+            self.assertTrue(moved.is_file())
+
+    def test_saves_refuses_to_overwrite_a_library_save(self):
+        owner = "A" * 32
+        with tempfile.TemporaryDirectory() as t:
+            (Path(t) / "saves" / "switch" / "0000000000000000" / owner / "0400000000001000").mkdir(parents=True)
+            user = Path(t) / "Game" / "user"
+            (user / "config").mkdir(parents=True)
+            (user / "config" / "qt-config.ini").write_text("[System]\ncurrent_user=0\n", encoding="utf-8")
+            (user / "nand" / "user" / "save" / "0000000000000000" / ("B" * 32) / "0400000000001000").mkdir(parents=True)
+            conf = {"EMULATION_ROOT": t, "EMU_DIR": t, "SWITCH_PROFILE": "", "SWITCH_USER": "Player"}
+            with self.assertRaises(SystemExit):
+                emulators.cmd_saves(types.SimpleNamespace(user=str(user), system="switch"), conf)
+            self.assertFalse((user / "nand" / "user" / "save.bak-itt").exists())
 
     def test_rebind_rules(self):
         desk, other = "1" * 32, "2" * 32

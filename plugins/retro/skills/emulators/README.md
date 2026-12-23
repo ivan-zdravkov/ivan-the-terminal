@@ -25,6 +25,7 @@ Set `EMULATION_ROOT` in `~/.config/ivan-the-terminal/emulators.conf`. Everything
 | `saves/xbox360/` | Xenia content: `<XUID>/<TitleID>/...` + profiles | Xenia `content_root` |
 | `saves/ps3/` | RPCS3 `savedata` folders (`<serial>...`) | junction from `rpcs3/dev_hdd0/home/00000001/savedata` |
 | `saves/switch/` | Switch NAND `user/save`: `0000000000000000/<profile UUID>/<TitleID>/` | junction from `%APPDATA%\eden\nand\user\save` |
+| `saves/switch2/` | the same layout, for Switch 2 games that come as portable Eden-based bundles | junction from each bundle's `user\nand\user\save` (`saves --system switch2`) |
 
 Emulators install to `EMU_DIR` (default `C:\Emulators`): `xenia-canary\` (portable: config and shader cache next to the exe), `rpcs3\` (always portable) and `eden\` (its data is in `%APPDATA%\eden`).
 
@@ -72,6 +73,14 @@ Some Switch games come as their own Eden-based emulator bundle with a portable `
 
 `SWITCH_HANDHELD` games are left alone there: they belong to the main Eden install.
 
+A bundle keeps its saves in its own `user\nand\user\save`, under a random "Eden" profile, so uninstalling it deletes them. With the bundle closed, `itt run emulators saves --user "C:\Games\Game\user" [--system switch2]` moves them into the library:
+
+- it copies the old folder to `save.bak-itt` next to it first, then moves each game's save to `saves/<system>/0000000000000000/<UUID>/<TitleID>/`. The UUID is the library's profile (`SWITCH_PROFILE`, or the one that owns `saves/<system>` or else `saves/switch`), so every bundle and Eden itself share one user;
+- it replaces the folder with a junction to `saves/<system>` and gives the bundle's current user that UUID in `profiles.dat`, so the game finds its saves;
+- a save already in the library is never overwritten: it stops and names the folder to merge by hand. Re-running is a no-op.
+
+Use `--system switch2` for Switch 2 games, so they stay apart from the Switch library.
+
 ## Games in Steam and Apollo
 
 ```text
@@ -85,7 +94,7 @@ GAME="switch|Some Game [0100000000000000][v0].nsp|Some Game|<optional steamgridd
 ## Safety
 
 - **Downloads** come from each project's official releases: Xenia Canary's GitHub releases, RPCS3's `rpcs3-binaries-win` (checked against its `.sha256`), and Eden's own Forgejo (`git.eden-emu.dev`). Zip entries with absolute or `..` paths are refused.
-- **Saves are never moved or overwritten.** If an emulator's save folder already holds data, setup stops and tells you to merge it into `saves/` yourself.
+- **Saves are never overwritten.** If an emulator's save folder already holds data, setup stops and tells you to merge it into `saves/` yourself. Only `saves --user` moves saves, after a backup, and only into folders that don't exist yet.
 - **No game files are touched.** The ROM folder is only read.
 
 ## Troubleshooting
