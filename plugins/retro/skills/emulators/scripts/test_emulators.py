@@ -249,6 +249,14 @@ class Controllers(unittest.TestCase):
             self.assertFalse(stay.inside(Path(t) / "Game 2" / "game.exe", game))
             self.assertFalse(stay.inside(Path(t) / "game.exe", game))
 
+    def test_stay_command_line_as_apollo_runs_it(self):
+        with mock.patch("emulators.load_conf", return_value={}), mock.patch("emulators.cmd_stay") as run:
+            emulators.main(["stay", "up", "--user", "G/user", "--", "G/g.exe", "-f", "-g", "G/x.nup"])
+            args = run.call_args[0][0]
+            self.assertEqual((args.action, args.user, args.command), ("up", "G/user", ["G/g.exe", "-f", "-g", "G/x.nup"]))
+            emulators.main(["stay", "pause", "--user", "G/user"])
+            self.assertEqual((run.call_args[0][0].action, run.call_args[0][0].command), ("pause", []))
+
     def test_stay_up_needs_the_builds_own_exe(self):
         with tempfile.TemporaryDirectory() as t:
             user = Path(t) / "Game" / "user"
@@ -256,7 +264,7 @@ class Controllers(unittest.TestCase):
             other = Path(t) / "other.exe"
             other.write_bytes(b"MZ")
             conf = {"EMULATION_ROOT": t, "EMU_DIR": t}
-            for command in ([], ["--", str(other), "-f"]):
+            for command in ([], [str(other), "-f"]):
                 with mock.patch("stay.windows", return_value=[]), self.assertRaises(SystemExit):
                     emulators.cmd_stay(types.SimpleNamespace(action="up", user=str(user), command=command), conf)
 

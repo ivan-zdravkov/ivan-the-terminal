@@ -701,7 +701,7 @@ def cmd_stay(args, conf):
     if args.action == "resume" or stay.windows(folder):
         print(f"stay: {len(stay.resume(folder))} window(s) of {folder} resumed")
         return
-    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    command = args.command
     exe = Path(os.path.expanduser(command[0])) if command else None
     cfg = user / "config" / "qt-config.ini"
     if not (exe and exe.is_file() and stay.inside(exe, folder)):
@@ -1033,9 +1033,11 @@ def main(argv):
     st = sub.add_parser("stay")
     st.add_argument("action", choices=("up", "pause", "resume"))
     st.add_argument("--user", required=True, help="user folder of a portable Eden-based build")
-    st.add_argument("command", nargs=argparse.REMAINDER,
-                    help="up: -- <the build's exe> <its arguments>, started when it isn't running")
-    args = ap.parse_args(argv)
+    st.epilog = "up: -- <the build's exe> <its arguments>, started when it isn't running"
+    # the game's own command line follows `--`; split it off first, argparse can't mix it with options
+    cut = argv.index("--") if "--" in argv else len(argv)
+    args = ap.parse_args(argv[:cut])
+    args.command = argv[cut + 1:]
     unknown = [e for e in getattr(args, "emulators", []) if e not in EMULATORS]
     if unknown:
         ap.error(f"unknown emulator(s) {', '.join(unknown)}; choose from {', '.join(EMULATORS)}")
