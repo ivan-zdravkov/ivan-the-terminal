@@ -377,6 +377,10 @@ def apollo_entry(name, info, cover, virtual_display, existing=None):
         prep.append({"do": "", "undo": f'cmd /c "{undo}"', "elevated": True})
     if prep:
         e["prep-cmd"] = prep
+    state = [{"do": x.get("do", ""), "undo": x.get("undo", ""), "elevated": bool(x.get("elevated"))}
+             for x in info.get("state", [])]
+    if state:
+        e["state-cmd"] = state
     return e
 
 
@@ -476,6 +480,7 @@ def prepare(job, key):
     g["name"] = name = job.get("name") or launcher.parent.name
     g["info"] = info = analyse(launcher, job.get("args", ""))
     info["prep"] = job.get("prep", [])  # extra Apollo prep-cmds ({do, undo, elevated}), e.g. controller swaps
+    info["state"] = job.get("state", [])  # Apollo state-cmds: do on resume (a client connects), undo on pause
     if job.get("admin") is not None:
         info["admin"] = job["admin"]
     for d in info["drivers"]:
@@ -746,7 +751,7 @@ def main(argv):
     a.add_argument("--name")
     a.add_argument("--args", help="arguments after the exe, e.g. an emulator's ROM path (needs --name)")
     a.add_argument("--batch", help="JSON list of {launcher, name, args, sgdb_id, admin, prep}: one Steam restart, "
-                                   "one UAC prompt (prep = Apollo prep-cmds [{do, undo, elevated}])")
+                                   "one UAC prompt (prep = Apollo prep-cmds, state = resume/pause cmds: [{do, undo, elevated}])")
     a.add_argument("--sgdb-id", type=int)
     a.add_argument("--admin", dest="admin", action="store_true", default=None)
     a.add_argument("--no-admin", dest="admin", action="store_false")

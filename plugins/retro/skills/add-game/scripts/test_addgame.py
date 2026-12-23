@@ -73,6 +73,10 @@ class Launcher(unittest.TestCase):
         info["prep"] = [{"do": "swap stream", "undo": "swap desk"}]
         e = addgame.apollo_entry("Game", info, None, True)
         self.assertEqual(e["prep-cmd"], [{"do": "swap stream", "undo": "swap desk", "elevated": False}])
+        self.assertNotIn("state-cmd", e)
+        info["state"] = [{"do": "resume", "undo": "pause"}]
+        e = addgame.apollo_entry("Game", info, None, True)
+        self.assertEqual(e["state-cmd"], [{"do": "resume", "undo": "pause", "elevated": False}])
 
     def test_args_without_name_is_refused(self):
         exe = self.dir / "xenia.exe"
