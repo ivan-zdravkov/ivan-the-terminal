@@ -270,6 +270,17 @@ class Controllers(unittest.TestCase):
         argv = stay.worker_argv(Path("emulators.py"), "G/user", ["G/g.exe", "-f"])
         self.assertEqual(argv[1:], ["-I", "emulators.py", "stay", "work", "--user", "G/user", "--", "G/g.exe", "-f"])
 
+    def test_stay_switch_closes_every_other_kept_game(self):
+        import stay
+        kept = lambda g: f'"py" -I "e.py" stay up --user "C:\\Games\\{g}\\user" -- "C:\\Games\\{g}\\g.exe" -f'
+        apps = [{"name": "A", "uuid": "AA", "cmd": kept("A")}, {"name": "B", "uuid": "BB", "cmd": kept("B")},
+                {"name": "Racer", "uuid": "CC", "cmd": '"C:\\Games\\Racer\\racer.exe"'},
+                {"name": "Desktop", "uuid": "DD", "cmd": ""}]
+        self.assertEqual(stay.others(apps, "aa"), ["C:\\Games\\B\\user"])  # never the game being resumed
+        self.assertEqual(stay.others(apps, "", "Racer"), ["C:\\Games\\A\\user", "C:\\Games\\B\\user"])
+        self.assertIsNone(stay.others(apps, "DD"))  # a Desktop stream leaves the paused game alone
+        self.assertIsNone(stay.others(apps, "unknown"))
+
     def test_stay_up_needs_the_builds_own_exe(self):
         with tempfile.TemporaryDirectory() as t:
             user = Path(t) / "Game" / "user"

@@ -316,6 +316,21 @@ def work(user, exe, args, boot=90, settle=15):
     return "started, no window"
 
 
+KEPT = re.compile(r'\bstay up --user "([^"]+)"')
+
+
+def others(apps, uuid="", name=""):
+    """The user folders of the always-on games in Apollo's apps.json `apps` to close before the app being launched
+    (matched by Apollo's APOLLO_APP_UUID, else its name) starts: every kept game but its own. None when nothing
+    should close: the app is unknown, or it starts nothing (the Desktop stream)."""
+    app = next((a for a in apps if uuid and a.get("uuid", "").upper() == uuid.upper()), None) \
+        or next((a for a in apps if name and a.get("name") == name), None)
+    if not app or not (app.get("cmd") or app.get("detached")):
+        return None
+    own = set(KEPT.findall(app.get("cmd", "")))
+    return sorted({u for a in apps for u in KEPT.findall(a.get("cmd", ""))} - own)
+
+
 def worker_argv(script, user, command):
     """The detached worker's command line: pythonw (no console) running this skill's `stay work`."""
     py = Path(sys.executable)
