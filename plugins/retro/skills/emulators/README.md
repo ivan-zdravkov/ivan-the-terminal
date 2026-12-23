@@ -106,6 +106,14 @@ Add it through add-game `--batch` with `--no-steam`. Use `pythonw.exe`, so no co
 - To really close it: quit from the game's own menu, or close it at the host. The scheduled task ends with it.
 - After a reboot the first stream is a cold start again.
 
+A paused game still holds its memory (a Switch 2 bundle: about 9 GB of RAM and 7 GB of VRAM), so only one stays at a time. Make `stay switch` Apollo's global prep command (`sunshine.conf`, admin write, then restart Apollo):
+
+```text
+global_prep_cmd = [{"do": "\"<pythonw.exe>\" -I \"<emulators.py>\" stay switch", "undo": "", "elevated": false}]
+```
+
+Before any app starts it reads `apps.json` and closes every running always-on game except the one being launched (it knows which from Apollo's `APOLLO_APP_UUID`). Resuming the paused game keeps it; launching any other game, Steam Big Picture included, closes it; a Desktop stream (no command) leaves it alone. Closing it is the same as an Apollo quit before: unsaved progress is lost.
+
 ## Games in Steam and Apollo
 
 ```text

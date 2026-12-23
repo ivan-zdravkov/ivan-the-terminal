@@ -14,6 +14,7 @@ emulation folder: ROMs, BIOS/keys/firmware, mods, patches and saves stay there; 
                                             (default switch) and link them there
   emulators.py stay up|pause|resume --user DIR [-- EXE ARGS...]   keep that build running between Moonlight
                                             streams (Apollo command / state commands), paused while nobody streams
+  emulators.py stay switch [--apps FILE]    Apollo global prep: close the other always-on games before an app starts
 
 Config: ~/.config/ivan-the-terminal/emulators.conf (template: config.example). Problems-only output + one summary.
 """
@@ -694,6 +695,20 @@ def cmd_stay(args, conf):
     restart it when it stays hung, or start it outside Apollo so a quit can't close it."""
     sys.path.insert(0, str(Path(__file__).resolve().parent))  # Apollo runs this with -I: no script dir on the path
     import stay
+    if args.action == "switch":  # Apollo's global prep: one game kept at a time, a paused one holds GBs of RAM/VRAM
+        apps = Path(args.apps or Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "Apollo/config/apps.json")
+        close = stay.others(json.loads(apps.read_text(encoding="utf-8")).get("apps", []),
+                            os.environ.get("APOLLO_APP_UUID", ""), os.environ.get("SUNSHINE_APP_NAME", ""))
+        for other in close or []:
+            folder = Path(other).parent
+            if folder.parent != folder and stay.processes(folder):
+                gone = stay.kill(folder)
+                stay.log(other, f"switch: {os.environ.get('SUNSHINE_APP_NAME')} starts, closed "
+                                f"{sorted(Path(i).name for i in gone.values())}")
+                print(f"stay: closed {folder}")
+        return
+    if not args.user:
+        die(f"stay {args.action} needs --user")
     user = Path(os.path.expanduser(args.user))
     folder = user.parent
     if folder.parent == folder or folder.resolve() == Path.home().resolve():  # stay may close what runs from it
@@ -1049,9 +1064,11 @@ def main(argv):
     sv.add_argument("--user", required=True, help="user folder of a portable Eden-based build (close it first)")
     sv.add_argument("--system", default="switch", choices=("switch", "switch2"), help="saves/<system> to keep them in")
     st = sub.add_parser("stay")
-    st.add_argument("action", choices=("up", "pause", "resume", "work"))
-    st.add_argument("--user", required=True, help="user folder of a portable Eden-based build")
-    st.epilog = "up: -- <the build's exe> <its arguments>, started when it isn't running"
+    st.add_argument("action", choices=("up", "pause", "resume", "work", "switch"))
+    st.add_argument("--user", help="user folder of a portable Eden-based build (all but switch)")
+    st.add_argument("--apps", help="switch: Apollo's apps.json (default: under %%ProgramFiles%%\\Apollo\\config)")
+    st.epilog = ("up: -- <the build's exe> <its arguments>, started when it isn't running. switch (Apollo global "
+                 "prep): closes every other always-on game in apps.json before an app starts")
     # the game's own command line follows `--`; split it off first, argparse can't mix it with options
     cut = argv.index("--") if "--" in argv else len(argv)
     args = ap.parse_args(argv[:cut])
