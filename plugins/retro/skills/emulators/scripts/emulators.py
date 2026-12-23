@@ -270,6 +270,9 @@ def profiles_dat(existing, uuid_hex, username):
 def adopt_profile(existing, slot, uuid_hex, username):
     """Give user `slot` of a ProfileDataRaw the UUID `uuid_hex`, so a build whose current_user is that slot opens the
     saves owned by it. Returns (data, changed)."""
+    if len(existing) != 0x650 or not 0 <= slot < 8:
+        die(f"profiles.dat or current_user ({slot}) doesn't look like Eden's; pick the profile in Emulation > "
+            "Configure > Profiles")
     data = bytearray(existing)
     raw = struct.pack("<QQ", int(uuid_hex[16:], 16), int(uuid_hex[:16], 16))
     o = 0x10 + slot * 0xC8
