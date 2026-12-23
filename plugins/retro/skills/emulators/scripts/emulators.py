@@ -10,6 +10,8 @@ emulation folder: ROMs, BIOS/keys/firmware, mods, patches and saves stay there; 
   emulators.py pads                         connected XInput pads and the SDL GUIDs Eden binds to
   emulators.py pad desk|stream|<guid> [--user DIR]   Eden player 1 -> physical pad / Moonlight's virtual pad (Apollo
                                             prep); --user: a portable Eden-based build's user folder instead
+  emulators.py saves --user DIR [--system switch2]   move a portable Eden-based build's saves into saves/<system>
+                                            (default switch) and link them there
 
 Config: ~/.config/ivan-the-terminal/emulators.conf (template: config.example). Problems-only output + one summary.
 """
@@ -263,6 +265,22 @@ def profiles_dat(existing, uuid_hex, username):
     o = slots[free]
     data[o:o + 0xC8] = raw + raw + struct.pack("<Q", 0) + name.ljust(0x20, b"\0") + bytes(0x80)
     return bytes(data), free, True
+
+
+def adopt_profile(existing, slot, uuid_hex, username):
+    """Give user `slot` of a ProfileDataRaw the UUID `uuid_hex`, so a build whose current_user is that slot opens the
+    saves owned by it. Returns (data, changed)."""
+    data = bytearray(existing)
+    raw = struct.pack("<QQ", int(uuid_hex[16:], 16), int(uuid_hex[:16], 16))
+    o = 0x10 + slot * 0xC8
+    if data[o:o + 16] == raw:
+        return bytes(data), False
+    if any(data[0x10 + i * 0xC8:0x10 + i * 0xC8 + 16] == raw for i in range(8)):
+        die(f"profile {uuid_hex} is another user than the current one (user {slot + 1}); switch to it in "
+            "Emulation > Configure > Profiles")
+    data[o:o + 32] = raw + raw
+    data[o + 0x28:o + 0x48] = username.encode("utf-8")[:0x20].ljust(0x20, b"\0")
+    return bytes(data), True
 
 
 def switch_rom_tid(name):
@@ -609,6 +627,61 @@ def cmd_pad(args, conf):
     print(f"pad: {p.eden_user} player 1 -> {args.which} {guid}{'' if changed else ' (already)'}")
 
 
+def cmd_saves(args, conf):
+    """Move a portable Eden-based build's saves into saves/<system> (switch, or switch2 for Switch 2 games) under
+    the profile that owns the library's saves, link its save folder there and make that profile its current user.
+    Backs the old folder up first, never overwrites a save already in the library."""
+    p = Paths(conf)
+    user = Path(os.path.expanduser(args.user))
+    cfg = user / "config" / "qt-config.ini"
+    if not cfg.is_file():
+        die(f"{user}: no config/qt-config.ini - run that build once first")
+    shared = p.saves / args.system
+    owners = ([conf["SWITCH_PROFILE"]] if conf["SWITCH_PROFILE"]
+              else switch_profiles(shared) or switch_profiles(p.saves / "switch"))
+    if len(owners) != 1:
+        die(f"{shared}: {len(owners)} profiles own saves; set SWITCH_PROFILE")
+    owner = owners[0]
+    save = user / "nand" / "user" / "save"
+    if save.is_dir() and not is_link(save):
+        moves = []
+        for top in save.iterdir():
+            if top.name != "0000000000000000":
+                die(f"{top}: unexpected in a NAND save folder; merge it into {shared} by hand")
+            for uuid in top.iterdir():
+                if not (uuid.is_dir() and re.fullmatch(r"[0-9A-F]{32}", uuid.name)):
+                    die(f"{uuid}: not a profile folder; merge it into {shared} by hand")
+                for tid in uuid.iterdir():
+                    dest = shared / top.name / (ZERO_UUID if uuid.name == ZERO_UUID else owner) / tid.name
+                    if dest.exists():
+                        die(f"{dest} already exists; merge {tid} into it by hand")
+                    moves.append((tid, dest))
+        backup = save.with_name("save.bak-itt")
+        if backup.exists():
+            die(f"{backup} exists from an earlier run; check it, remove it, then re-run")
+        shutil.copytree(save, backup)
+        for src, dest in moves:
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(src, dest)
+            print(f"saves: {src.name} -> {dest}")
+        if any(f.is_file() for f in save.rglob("*")):
+            die(f"{save} still holds files after the move; check it (backup: {backup})")
+        shutil.rmtree(save)
+        print(f"saves: backup of the old folder in {backup}")
+    why = link_dir(save, shared)
+    if why:
+        die(why)
+    print(f"saves: {save} -> {shared}")
+    dat = user / "nand" / "system" / "save" / "8000000000000010" / "su" / "avators" / "profiles.dat"
+    slot = int(ini_get(cfg.read_text(encoding="utf-8"), "System", "current_user") or 0)
+    data, changed = adopt_profile(dat.read_bytes() if dat.is_file() else bytes(0x650), slot, owner,
+                                  conf["SWITCH_USER"])
+    if changed:
+        dat.parent.mkdir(parents=True, exist_ok=True)
+        dat.write_bytes(data)
+    print(f"saves: user {slot + 1} is profile {owner}{'' if changed else ' (already)'}")
+
+
 def set_yaml(text, want):
     """Set `Section: / Key: value` pairs in RPCS3's two-level config.yml, keeping everything else."""
     lines = text.splitlines()
@@ -915,13 +988,16 @@ def main(argv):
     pd = sub.add_parser("pad")
     pd.add_argument("which", help="desk | stream | <SDL GUID>")
     pd.add_argument("--user", help="user folder of a portable Eden-based build (default: Eden's own, under %%APPDATA%%)")
+    sv = sub.add_parser("saves")
+    sv.add_argument("--user", required=True, help="user folder of a portable Eden-based build (close it first)")
+    sv.add_argument("--system", default="switch", choices=("switch", "switch2"), help="saves/<system> to keep them in")
     args = ap.parse_args(argv)
     unknown = [e for e in getattr(args, "emulators", []) if e not in EMULATORS]
     if unknown:
         ap.error(f"unknown emulator(s) {', '.join(unknown)}; choose from {', '.join(EMULATORS)}")
     conf = load_conf()
     {"install": cmd_install, "setup": cmd_setup, "status": cmd_status, "games": cmd_games,
-     "command": cmd_command, "pads": cmd_pads, "pad": cmd_pad}[args.cmd](args, conf)
+     "command": cmd_command, "pads": cmd_pads, "pad": cmd_pad, "saves": cmd_saves}[args.cmd](args, conf)
 
 
 if __name__ == "__main__":
