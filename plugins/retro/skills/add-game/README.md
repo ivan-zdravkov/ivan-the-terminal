@@ -45,7 +45,7 @@ itt run add-game remove "<Title>" [--no-steam] [--no-apollo] [--dry-run]
 |---|---|
 | `--name` | the folder name isn't the game's title, or you want a different display name |
 | `--args` | the launcher needs arguments, e.g. an emulator and its ROM: `add "C:\Emulators\eden\eden.exe" --args '-f -g "D:\roms\switch\Game.nsp"' --name "Game"`. They go into Steam's launch options and Apollo's command. Needs `--name`. |
-| `--batch` | you add several games: a JSON list of `{"launcher", "name", "args", "sgdb_id", "admin", "prep"}` (`prep`: extra Apollo prep-cmds, `[{"do", "undo", "elevated"}]`). Steam restarts once and Apollo needs one UAC prompt for the whole list. The [emulators](../emulators/README.md) skill uses this. |
+| `--batch` | you add several games: a JSON list of `{"launcher", "name", "args", "sgdb_id", "admin", "prep", "state"}` (`prep`: extra Apollo prep-cmds, `[{"do", "undo", "elevated"}]`; `state`: Apollo resume/pause commands in the same shape, `do` when a client connects, `undo` when the last one leaves). Steam restarts once and Apollo needs one UAC prompt for the whole list. The [emulators](../emulators/README.md) skill uses this. |
 | `--sgdb-id` | the art is for the wrong game; take the id from `steamgriddb.com/game/<id>` |
 | `--admin` / `--no-admin` | the admin detection for scripts got it wrong |
 | `--no-steam` / `--no-apollo` | you want the game on one side only |

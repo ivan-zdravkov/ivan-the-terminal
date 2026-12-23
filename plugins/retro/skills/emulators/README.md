@@ -81,6 +81,30 @@ A bundle keeps its saves in its own `user\nand\user\save`, under a random "Eden"
 
 Use `--system switch2` for Switch 2 games, so they stay apart from the Switch library.
 
+### Always-on games (Moonlight)
+
+Streaming a game normally means a cold start every time: shaders, title screen, loading the save. And a quit from Moonlight closes the game. `stay` keeps a portable Eden-based build running on the host between streams instead, so the next stream drops you back where you left it, at full speed:
+
+| Apollo hook | Command | What it does |
+|---|---|---|
+| app command | `stay up --user "<folder>\user" -- "<folder>\game.exe" <args>` | game running: resume it; else start it through a Task Scheduler task (normal priority, no time limit), so it isn't Apollo's child process and a quit can't kill it. Before the first start it turns on Eden's *pause when in background* and *mute when in background* and binds player 1 to Moonlight's pad. Exits at once, so Apollo treats it as a launcher (`auto-detach`) |
+| resume (`state-cmd` do) | `stay resume --user …` | normal priority, restore the window, move it onto the primary display (the stream's virtual display), focus it: Eden carries on |
+| pause (`state-cmd` undo) and quit (`prep-cmd` undo) | `stay pause --user …` | minimize it (Eden pauses emulation and audio) and drop it to idle priority. It keeps its memory |
+
+Add it through add-game `--batch` with `--no-steam`. The launcher is Python and the game's own command comes after `--`:
+
+```json
+[{"launcher": "<python.exe>", "name": "Game",
+  "args": "-I \"<emulators.py>\" stay up --user \"C:\Games\Game\user\" -- \"C:\Games\Game\game.exe\" -f -g \"C:\Games\Game\games\game.nup\"",
+  "prep": [{"do": "", "undo": "\"<python.exe>\" -I \"<emulators.py>\" stay pause --user \"C:\Games\Game\user\""}],
+  "state": [{"do": "\"<python.exe>\" -I \"<emulators.py>\" stay resume --user \"C:\Games\Game\user\"",
+             "undo": "\"<python.exe>\" -I \"<emulators.py>\" stay pause --user \"C:\Games\Game\user\""}]}]
+```
+
+- The pad stays bound to Moonlight's virtual pad, since Eden only reads bindings at start, and it picks the pad up again on every reconnect. To play at the desk: close the game, `pad desk --user …`, start it from Steam.
+- To really close it: quit from the game's own menu, or close it at the host. The scheduled task ends with it.
+- After a reboot the first stream is a cold start again.
+
 ## Games in Steam and Apollo
 
 ```text

@@ -6,6 +6,7 @@ import sys
 import tempfile
 import types
 import unittest
+from unittest import mock
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -229,6 +230,35 @@ class Controllers(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 emulators.cmd_saves(types.SimpleNamespace(user=str(user), system="switch"), conf)
             self.assertFalse((user / "nand" / "user" / "save.bak-itt").exists())
+
+    def test_stay_task_starts_the_game_at_normal_priority_without_a_time_limit(self):
+        import stay
+        xml = stay.task_xml(r"C:\Games\A & B\game.exe", '-f -g "C:\\Games\\A & B\\g.nup"', r"C:\Games\A & B")
+        self.assertIn(r"<Command>C:\Games\A &amp; B\game.exe</Command>", xml)
+        self.assertIn('<Arguments>-f -g "C:\\Games\\A &amp; B\\g.nup"</Arguments>', xml)
+        self.assertIn("<Priority>4</Priority>", xml)
+        self.assertIn("<ExecutionTimeLimit>PT0S</ExecutionTimeLimit>", xml)
+        self.assertEqual(stay.task_name(r"C:\Games\Legend of Zelda - Ocarina: Time"),
+                         "ivan-the-terminal\\stay Legend of Zelda - Ocarina Time")
+
+    def test_stay_matches_processes_by_folder(self):
+        import stay
+        with tempfile.TemporaryDirectory() as t:
+            game = Path(t) / "Game"
+            self.assertTrue(stay.inside(game / "game.exe", game))
+            self.assertFalse(stay.inside(Path(t) / "Game 2" / "game.exe", game))
+            self.assertFalse(stay.inside(Path(t) / "game.exe", game))
+
+    def test_stay_up_needs_the_builds_own_exe(self):
+        with tempfile.TemporaryDirectory() as t:
+            user = Path(t) / "Game" / "user"
+            (user / "config").mkdir(parents=True)
+            other = Path(t) / "other.exe"
+            other.write_bytes(b"MZ")
+            conf = {"EMULATION_ROOT": t, "EMU_DIR": t}
+            for command in ([], ["--", str(other), "-f"]):
+                with mock.patch("stay.windows", return_value=[]), self.assertRaises(SystemExit):
+                    emulators.cmd_stay(types.SimpleNamespace(action="up", user=str(user), command=command), conf)
 
     def test_rebind_rules(self):
         desk, other = "1" * 32, "2" * 32

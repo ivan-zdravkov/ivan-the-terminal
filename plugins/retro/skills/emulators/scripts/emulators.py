@@ -12,6 +12,8 @@ emulation folder: ROMs, BIOS/keys/firmware, mods, patches and saves stay there; 
                                             prep); --user: a portable Eden-based build's user folder instead
   emulators.py saves --user DIR [--system switch2]   move a portable Eden-based build's saves into saves/<system>
                                             (default switch) and link them there
+  emulators.py stay up|pause|resume --user DIR [-- EXE ARGS...]   keep that build running between Moonlight
+                                            streams (Apollo command / state commands), paused while nobody streams
 
 Config: ~/.config/ivan-the-terminal/emulators.conf (template: config.example). Problems-only output + one summary.
 """
@@ -685,6 +687,40 @@ def cmd_saves(args, conf):
     print(f"saves: user {slot + 1} is profile {owner}{'' if changed else ' (already)'}")
 
 
+def cmd_stay(args, conf):
+    """Keep a portable Eden-based build running between Moonlight streams. Apollo runs `up` as the app's command
+    (resumes the running game, or starts it outside Apollo so a quit can't close it), `resume`/`pause` as its
+    state commands and `pause` as its prep undo."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent))  # Apollo runs this with -I: no script dir on the path
+    import stay
+    user = Path(os.path.expanduser(args.user))
+    folder = user.parent
+    if args.action == "pause":
+        print(f"stay: {len(stay.pause(folder))} window(s) of {folder} paused")
+        return
+    if args.action == "resume" or stay.windows(folder):
+        print(f"stay: {len(stay.resume(folder))} window(s) of {folder} resumed")
+        return
+    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    exe = Path(os.path.expanduser(command[0])) if command else None
+    cfg = user / "config" / "qt-config.ini"
+    if not (exe and exe.is_file() and stay.inside(exe, folder)):
+        die(f"up needs the game's command after --: the build's executable in {folder}, then its arguments")
+    if not cfg.is_file():
+        die(f"{user}: no config/qt-config.ini - run that build once first")
+    # Eden pauses emulation (and audio) while its window is in the background: a minimized game costs nothing
+    text = set_ini(cfg.read_text(encoding="utf-8"), "UI",
+                   {"pauseWhenInBackground\\default": "false", "pauseWhenInBackground": "true"})
+    write_if_changed(cfg, set_ini(text, "Audio",
+                                  {"muteWhenInBackground\\default": "false", "muteWhenInBackground": "true"}))
+    p = Paths(conf)
+    p.eden_user = user
+    eden_bind_pad(p, conf.get("SWITCH_PAD_STREAM") or VIRTUAL_X360,
+                  {k: v for k, v in conf.items() if k != "SWITCH_HANDHELD"})
+    stay.launch(exe, subprocess.list2cmdline(command[1:]), folder)
+    print(f"stay: started {exe.name} outside Apollo (task \"{stay.task_name(folder)}\")")
+
+
 def set_yaml(text, want):
     """Set `Section: / Key: value` pairs in RPCS3's two-level config.yml, keeping everything else."""
     lines = text.splitlines()
@@ -994,13 +1030,19 @@ def main(argv):
     sv = sub.add_parser("saves")
     sv.add_argument("--user", required=True, help="user folder of a portable Eden-based build (close it first)")
     sv.add_argument("--system", default="switch", choices=("switch", "switch2"), help="saves/<system> to keep them in")
+    st = sub.add_parser("stay")
+    st.add_argument("action", choices=("up", "pause", "resume"))
+    st.add_argument("--user", required=True, help="user folder of a portable Eden-based build")
+    st.add_argument("command", nargs=argparse.REMAINDER,
+                    help="up: -- <the build's exe> <its arguments>, started when it isn't running")
     args = ap.parse_args(argv)
     unknown = [e for e in getattr(args, "emulators", []) if e not in EMULATORS]
     if unknown:
         ap.error(f"unknown emulator(s) {', '.join(unknown)}; choose from {', '.join(EMULATORS)}")
     conf = load_conf()
     {"install": cmd_install, "setup": cmd_setup, "status": cmd_status, "games": cmd_games,
-     "command": cmd_command, "pads": cmd_pads, "pad": cmd_pad, "saves": cmd_saves}[args.cmd](args, conf)
+     "command": cmd_command, "pads": cmd_pads, "pad": cmd_pad, "saves": cmd_saves,
+     "stay": cmd_stay}[args.cmd](args, conf)
 
 
 if __name__ == "__main__":
