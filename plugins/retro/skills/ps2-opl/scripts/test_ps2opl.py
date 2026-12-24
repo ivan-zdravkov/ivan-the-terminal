@@ -1,0 +1,164 @@
+"""Tests for ps2opl: names, DAT lookups, ISO 9660 parsing, ZSO layout and the network link plan."""
+import importlib.util
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from struct import unpack
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+import ps2opl  # noqa: E402
+
+DAT = '''clrmamepro (
+\tname "PS2"
+)
+
+game (
+\tname "God of War (USA)"
+\tregion "USA"
+\tserial "SCUS-97399"
+\trom ( name "God of War (USA).iso" size 8522792960 crc 00000000 )
+)
+
+game (
+\tname "Grand Theft Auto III (USA, Canada)"
+\tregion "USA"
+\tserial "SLUS-20062"
+\trom ( name "Grand Theft Auto III (USA, Canada).iso" size 1000 crc 00000000 )
+)
+
+game (
+\tname "Gradius V (USA)"
+\tregion "USA"
+\tserial "SLUS-20712GH, SLUS-20712"
+\trom ( name "Gradius V (USA).cue" size 100 crc 00000000 )
+\trom ( name "Gradius V (USA).bin" size 4704 crc 00000000 )
+)
+'''
+
+
+class Names(unittest.TestCase):
+    def test_clean_title(self):
+        cases = {
+            "Simpsons, The - Hit & Run (USA)": "The Simpsons - Hit & Run",
+            "Jak 3 (USA) (En,Fr,De,Es,It,Pt,Ru)": "Jak 3",
+            "Grand Theft Auto - San Andreas (USA) (v3.00)": "Grand Theft Auto - San Andreas",
+            "Grand Theft Auto III (USA, Canada)": "Grand Theft Auto III",
+            "Devil May Cry 2 (USA) (Disc 2)": "Devil May Cry 2 (Disc 2)",
+            "Colin McRae Rally (Europe) (EnFrDeEs)": "Colin McRae Rally",
+            "Ultimate Spider-Man (USA) (Limited Edition)": "Ultimate Spider-Man (Limited Edition)",
+            "Crash Twinsanity (USA) (Rev 1)": "Crash Twinsanity",
+        }
+        for stem, title in cases.items():
+            self.assertEqual(ps2opl.clean_title(stem), title)
+        self.assertEqual(ps2opl.clean_title("Devil May Cry 2 (USA) (Disc 2)", keep_disc=False), "Devil May Cry 2")
+
+    def test_long_title_keeps_disc(self):
+        title = ps2opl.clean_title("A Very Long Game Name That Goes On And On Forever More (USA) (Disc 3)")
+        self.assertLessEqual(len(title), ps2opl.TITLE_MAX)
+        self.assertTrue(title.endswith("(Disc 3)"))
+
+    def test_game_name_and_cover_serials(self):
+        g = ps2opl.Game(Path("x.chd"), "Gradius V (USA)", "SLUS-20712GH", "Gradius V", "CD", 0, "SLUS_207.12")
+        self.assertEqual(g.name, "SLUS_207.12.Gradius V")
+        self.assertEqual(g.cover_serials, ["SLUS-20712", "SLUS-20712GH"])
+        self.assertEqual(ps2opl.Game(Path("x"), "X", "", "X", "DVD", 0, "").name, "X")
+
+
+class Dat(unittest.TestCase):
+    def setUp(self):
+        self.dat = ps2opl.parse_dat(DAT)
+
+    def test_parse(self):
+        self.assertEqual(self.dat["God of War (USA)"], {"serial": "SCUS-97399", "cd": False, "iso_size": 8522792960})
+        self.assertEqual(self.dat["Gradius V (USA)"], {"serial": "SLUS-20712GH", "cd": True, "iso_size": 4096})
+
+    def test_lookup_survives_redump_renames(self):
+        self.assertEqual(ps2opl.dat_lookup(self.dat, "Grand Theft Auto III (USA)")["serial"], "SLUS-20062")
+        self.assertIsNone(ps2opl.dat_lookup(self.dat, "Grand Theft Auto III (Europe)"))
+
+
+def iso_image(files):
+    """A tiny ISO 9660 image: PVD at sector 16, root directory at 20, file data from 21."""
+    sectors = {}
+    pvd = bytearray(2048)
+    pvd[0:6] = b"\x01CD001"
+    pvd[158:162] = (20).to_bytes(4, "little")
+    pvd[166:170] = (2048).to_bytes(4, "little")
+    sectors[16] = bytes(pvd)
+    root, lba = bytearray(), 21
+    for name, data in files.items():
+        ident = name.encode() + b";1"
+        rec = bytearray(33 + len(ident) + (len(ident) + 1) % 2)
+        rec[0], rec[32] = len(rec), len(ident)
+        rec[2:6], rec[10:14] = lba.to_bytes(4, "little"), len(data).to_bytes(4, "little")
+        rec[33:33 + len(ident)] = ident
+        root += rec
+        sectors[lba] = data.ljust(2048, b"\0")
+        lba += 1
+    sectors[20] = bytes(root.ljust(2048, b"\0"))
+    return lambda start, count: b"".join(sectors.get(i, b"\0" * 2048) for i in range(start, start + count))
+
+
+class Iso(unittest.TestCase):
+    def test_finds_system_cnf(self):
+        read = iso_image({"SLUS_209.46": b"elf", "SYSTEM.CNF": b"BOOT2 = cdrom0:\\SLUS_209.46;1\r\nVER = 1.00\r\n"})
+        lba, size = ps2opl.iso_file(read, b"SYSTEM.CNF")
+        self.assertIn(b"SLUS_209.46", read(lba, 1)[:size])
+        with self.assertRaises(RuntimeError):
+            ps2opl.iso_file(read, b"NOPE.TXT")
+
+    def test_iso_blocks_strips_mode2_headers(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            binf = Path(tmp) / "g.bin"
+            binf.write_bytes(b"".join(b"H" * 24 + bytes([i]) * 2048 + b"E" * 280 for i in range(3)))
+            blocks = list(ps2opl.iso_blocks(binf, "FILE \"g.bin\" BINARY\n  TRACK 01 MODE2/2352\n"))
+            self.assertEqual(blocks, [bytes([i]) * 2048 for i in range(3)])
+
+
+@unittest.skipUnless(importlib.util.find_spec("lz4"), "lz4 not installed")
+class Zso(unittest.TestCase):
+    def test_roundtrip(self):
+        blocks = [os.urandom(2048) if i % 3 == 0 else bytes([i % 256]) * 2048 for i in range(50)]
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "g.zso"
+            size = ps2opl.zso_write(iter(blocks), len(blocks) * 2048, dest, threads=2, chunk=8)  # more chunks than slots
+            self.assertEqual(size, dest.stat().st_size)
+            magic, header, total, bsize, ver, align = unpack("<IIQIbbxx", dest.read_bytes()[:0x18])
+            self.assertEqual((magic, header, total, bsize, ver, align), (ps2opl.ZSO_MAGIC, 0x18, 50 * 2048, 2048, 1, 0))
+            index = unpack("<51I", dest.read_bytes()[0x18:0x18 + 51 * 4])
+            self.assertTrue(index[0] & 0x80000000)  # random data stays plain
+            self.assertFalse(index[1] & 0x80000000)
+            self.assertEqual(index[50], size)
+            ps2opl.zso_check(dest, iter(blocks))
+
+
+class Net(unittest.TestCase):
+    def test_plan_links_and_stale(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            src = base / "roms" / "God of War (USA).chd"
+            src.parent.mkdir()
+            src.write_bytes(b"x")
+            root = base / "net"
+            (root / "DVD").mkdir(parents=True)
+            (root / "DVD" / "OLD_000.00.Gone.chd").write_bytes(b"y")
+            g = ps2opl.Game(src, src.stem, "SCUS-97399", "God of War", "DVD", 1, "SCUS_973.99")
+            want, add, stale = ps2opl.net_plan(root, [g])
+            self.assertEqual(add, [(root / "DVD" / "SCUS_973.99.God of War.chd", src)])
+            self.assertEqual(stale, [root / "DVD" / "OLD_000.00.Gone.chd"])
+            os.link(src, root / "DVD" / "SCUS_973.99.God of War.chd")
+            self.assertEqual(ps2opl.net_plan(root, [g])[1], [])
+
+    def test_match_picks(self):
+        games = [ps2opl.Game(Path(f"{s}.chd"), s, "", s, "DVD", 0, "") for s in
+                 ("God of War (USA)", "God of War II (USA)", "Jak 3 (USA)")]
+        chosen, problems = ps2opl.match_picks(games, ["god of war (usa)", "Jak", "Halo", "God of"])
+        self.assertEqual([g.stem for g in chosen], ["God of War (USA)", "Jak 3 (USA)"])
+        self.assertEqual(problems, ["pick 'Halo': no match", "pick 'God of': 2 matches"])
+
+
+if __name__ == "__main__":
+    unittest.main()

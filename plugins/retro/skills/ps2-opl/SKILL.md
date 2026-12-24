@@ -1,0 +1,48 @@
+---
+name: ps2-opl
+description: Play the PS2/PS1 CHD library on a real PS2 with RiptOPL (Open PS2 Loader fork) - every PS2 game served from the PC with no extra disk space, favourites and PS1 games on the USB stick, covers, FreeMcBoot autoboot, CRT flicker fixes. Use when Ivan mentions his PS2, OPL, RiptOPL, FreeMcBoot, PS2 games over the network, the PS2 USB stick or PS2 flicker on the CRT.
+---
+
+# PS2 loader (RiptOPL)
+
+Config: `~/.config/ivan-the-terminal/ps2-opl.conf` (template: `config.example`). USB picks: `ps2-opl.usb.txt`, one library title per line.
+Console model, IPs and what's installed where are in the overlay (`profile/consoles.md`); read them before guiding him.
+
+## PC side
+
+1. `itt run ps2-opl status` prints one line each for network links, covers and the USB.
+2. After the library changes, run `net --apply`, then `art --apply`. `NET_ROOT/DVD|CD` holds hard links to every PS2 CHD, named `<ID>.<Title>.chd`. The ID comes from each disc's `SYSTEM.CNF`. OPL boots the ID in the file name, so never take it from a DAT: 7 of 154 Redump serials were wrong.
+3. Server: [PS2-Servers](https://github.com/NathanNeurotic/PS2-Servers) Desktop/Core (Edge has no CHD decoder). Download the portable build and check its `.sha256.txt`, then run `PS2Servers.exe serve udpfs --root-dir <NET_ROOT>`.
+   - It serves each `.chd` as a virtual `.iso`. Don't put an ISO of the same game next to it.
+   - For hands-free play, start it at logon (Task Scheduler on Windows, a user service on Linux).
+   - Firewall: allow the exe inbound only from the PS2's address (UDP 62966 plus a data port), on any network profile. Ask Ivan to run the elevated command himself.
+4. USB:
+   - `list` shows the PS2 titles with ISO sizes. Ivan picks, then you run `usb` (dry run) and `usb --apply`.
+   - It takes long, so run it in the background. `--limit N` runs a test batch.
+   - Picked PS2 games become ZSO (OPL's LZ4 ISO, checked against the source). That needs `lz4`. If pip can't build it for the newest Python, use an older one (`py install 3.13`, then `py -V:3.13 -m pip install lz4`, then run the script with `py -V:3.13`).
+   - FAT32 can't hold a ZSO over 4 GB. The script drops it and says so: suggest exFAT, or keep that game on the network.
+   - PS1 games become Ember folders (`EMBER/games/<Title>/*.cue+bin`, `discs.txt` for multi-disc) plus `EMBER/bios.bin` from `PS1_BIOS`. Run `art --apply` afterwards.
+   - `--delete` removes USB games that are no longer picked. Only use it when Ivan asks.
+5. Deleting on a removable drive may be blocked for you. Hand Ivan the exact `Remove-Item` / `rm` command.
+
+## Console side (Ivan does it; guide him one step at a time)
+
+Read `references/console.md` for these steps:
+- install RiptOPL to the memory card
+- make FreeMcBoot boot straight into it (hold R1 for the FMCB menu) and remove menu items
+- RiptOPL's device, network (UDPFS, static IP), default page and video settings
+- the per-game flicker fixes
+
+## Flicker on a 15 kHz CRT (no 480p over RGB SCART)
+
+- Play 60 Hz releases (NTSC-U). PAL games at 50 Hz flicker most. rom-library flags 50 Hz titles.
+- The menu has a flicker-filter video mode (see the reference). It only affects the menu.
+- Games have no universal deflicker like the Wii's. Per game, use GSM "NTSC Non Interlaced" (240p): it stops interlace twitter but halves vertical detail. If the game shakes, add "Emulate FIELD Flipping"; if it breaks in FMVs, turn GSM off. Record what works per game in the overlay.
+- Lowering the TV's contrast and sharpness helps with bright 480i flicker.
+
+## Not done yet
+
+- PS1 through POPStarter. It needs the console maker's PS1 emulator files (`POPS_IOX.PAK` + `POPS.ELF` + `IOPRP252.IMG`), dumped from Ivan's own software into `USB/POPS/`, and a CHD → VCD converter, which this skill doesn't have. Ember works without them.
+- POPStarter over UDPFS has a black-screen bug (RiptOPL #815) until RiptOPL 1.0.9, so PS1 stays on the USB.
+
+Replaces: buying and swapping discs, and storing a second, uncompressed ISO copy of the library.

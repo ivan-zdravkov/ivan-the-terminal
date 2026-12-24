@@ -1,0 +1,8 @@
+# ~/.config/ivan-the-terminal/ps2-opl.conf  (forward slashes work on Windows too)
+ROMS="/path/to/Emulation/roms"            # ps2/ and psx/ CHDs, ES-DE layout (the rom-library skill keeps it tidy)
+NET_ROOT="/path/to/Emulation/ps2net"      # folder PS2-Servers serves over UDPFS; same drive as ROMS (hard links)
+USB="/media/<user>/<stick>"               # the PS2's USB stick (exFAT holds games over 4 GB, FAT32 doesn't)
+PS1_BIOS="/path/to/bios/ps1/<bios>.bin"   # your own 512 KB PS1 BIOS, copied to USB/EMBER/bios.bin for Ember
+# CHDMAN="/path/to/chdman"                # default: chdman on PATH (or MAME's on Windows)
+# TMP="/path/to/scratch"                  # where a CHD is unpacked before ZSO compression; default NET_ROOT/.tmp
+# PS2 games to keep on the USB: ~/.config/ivan-the-terminal/ps2-opl.usb.txt, one library title per line
