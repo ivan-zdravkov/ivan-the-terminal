@@ -65,6 +65,7 @@ flowchart LR
 | [career](plugins/career) | [`job-digest`](plugins/career/skills/job-digest) | headless daily run: ranked digest by email, reply drafts, LinkedIn noise archived; sends nothing else | ✅ |
 | [retro](plugins/retro) | [`rom-library`](plugins/retro/skills/rom-library) | audit the ROM library: CHD/RVZ, playlists, 50 Hz, duplicates | ✅ |
 |  | [`rom-sync`](plugins/retro/skills/rom-sync) | mirror systems to a device over adb or to an SD card | ✅ |
+|  | [`ps2-opl`](plugins/retro/skills/ps2-opl) | a real PS2 with RiptOPL: the whole CHD library over the network with no extra space, favourites as ZSO + PS1 games on the USB, covers, FreeMcBoot autoboot, CRT flicker fixes | ✅ |
 |  | [`add-game`](plugins/retro/skills/add-game/README.md) | a game's launcher → Steam non-Steam game + Apollo/Sunshine app, both with SteamGridDB art; streams on its own virtual display | ✅ |
 |  | [`emulators`](plugins/retro/skills/emulators/README.md) | Xbox 360 / PS3 / Switch emulators (Xenia Canary, RPCS3, Eden) wired to one emulation folder: saves stay there, keys + firmware, 1440p, 60 fps patches and mods, games into Steam + Apollo | ✅ |
 |  | [`game-graphics`](plugins/retro/skills/game-graphics/README.md) | PC games' graphics tuned to your rig and taste: fps tier per genre, FSR 4 / frame gen / OptiScaler, costly settings cut, motion blur off; written into game configs with backups, daily pass for new games | ✅ |
