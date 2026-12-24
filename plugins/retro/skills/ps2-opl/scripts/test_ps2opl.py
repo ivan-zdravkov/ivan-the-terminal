@@ -4,6 +4,7 @@ import os
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 from struct import unpack
 
@@ -151,6 +152,13 @@ class Net(unittest.TestCase):
             self.assertEqual(stale, [root / "DVD" / "OLD_000.00.Gone.chd"])
             os.link(src, root / "DVD" / "SCUS_973.99.God of War.chd")
             self.assertEqual(ps2opl.net_plan(root, [g])[1], [])
+
+    def test_read_picks_drops_comments(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            picks = Path(tmp) / "picks.txt"
+            picks.write_text("# header\nJak 3 (USA)    # 2.1 GB\n# God of War (USA)    # 7.9 GB\n\n", encoding="utf-8")
+            with unittest.mock.patch.object(ps2opl, "PICKS", picks):
+                self.assertEqual(ps2opl.read_picks(), ["Jak 3 (USA)"])
 
     def test_match_picks(self):
         games = [ps2opl.Game(Path(f"{s}.chd"), s, "", s, "DVD", 0, "") for s in

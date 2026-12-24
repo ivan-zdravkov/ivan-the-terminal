@@ -270,8 +270,9 @@ def ps1_sets(conf):
 def read_picks():
     if not PICKS.is_file():
         return []
-    return [line.strip() for line in PICKS.read_text(encoding="utf-8").splitlines()
-            if line.strip() and not line.lstrip().startswith("#")]
+    lines = (re.sub(r"\s+#.*$", "", line).strip() for line in PICKS.read_text(encoding="utf-8").splitlines()
+             if not line.lstrip().startswith("#"))  # "Title    # 2.1 GB": the size note is a comment
+    return [line for line in lines if line]
 
 
 def match_picks(games, picks):
