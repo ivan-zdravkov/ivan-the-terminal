@@ -546,8 +546,10 @@ def cmd_usb(conf, args):
 # --- covers ----------------------------------------------------------------------------------------------------
 
 def cover(system, serial):
-    m = SERIAL.match(serial)  # "SLUS-20504GH" (Greatest Hits) -> "SLUS-20504"
-    serial = f"{m.group(1)}-{m.group(2)}{m.group(3)}" if m else serial
+    m = SERIAL.match(serial)  # "SLUS-20504GH" (Greatest Hits) -> "SLUS-20504"; anything else isn't a serial
+    if not m:
+        return None
+    serial = f"{m.group(1)}-{m.group(2)}{m.group(3)}"
     path = CACHE / f"covers-{system}" / f"{serial}.jpg"
     if not path.is_file():
         try:
