@@ -377,7 +377,10 @@ def cmd_net(conf, args):
         for d in ("CD", "DVD", "ART", "CFG", "VMC", "EMBER/games"):
             (root / d).mkdir(parents=True, exist_ok=True)
         for p in stale:
-            p.unlink()
+            if p.stat().st_nlink > 1:
+                p.unlink()
+            else:  # its ROM is gone, or it was copied in by hand: the only copy left
+                print(f"kept: {p.relative_to(root)} is the only copy; move it into ROMS or delete it yourself")
         for dst, src in add:
             dst.parent.mkdir(exist_ok=True)
             link(src, dst)
