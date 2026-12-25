@@ -1,6 +1,6 @@
 ---
 name: ps2-opl
-description: Play the PS2/PS1 CHD library on a real PS2 with RiptOPL (Open PS2 Loader fork) - every PS2 game served from the PC with no extra disk space, favourites and PS1 games on the USB stick, covers, FreeMcBoot autoboot, CRT flicker fixes. Use when Ivan mentions his PS2, OPL, RiptOPL, FreeMcBoot, PS2 games over the network, the PS2 USB stick or PS2 flicker on the CRT.
+description: Play the PS2/PS1 CHD library on a real PS2 with RiptOPL (Open PS2 Loader fork) - every PS2 and PS1 game served from the PC with no extra disk space, favourites on the USB stick, covers, FreeMcBoot autoboot, CRT flicker fixes. Use when Ivan mentions his PS2, OPL, RiptOPL, FreeMcBoot, PS2 games over the network, the PS2 USB stick or PS2 flicker on the CRT.
 ---
 
 # PS2 loader (RiptOPL)
@@ -11,8 +11,8 @@ Console model, IPs and what's installed where are in the overlay (`profile/conso
 ## PC side
 
 1. `itt run ps2-opl status` prints one line each for network links, covers and the USB.
-2. After the library changes, run `net --apply`, then `art --apply`. `NET_ROOT/DVD|CD` holds hard links to every PS2 CHD, named `<ID>.<Title>.chd`. The ID comes from each disc's `SYSTEM.CNF`. OPL boots the ID in the file name, so never take it from a DAT: 7 of 154 Redump serials were wrong.
-   - Covers become 256x368 PNGs (`<ID>_COV.png`). RiptOPL showed no art for xlenore's 512x736 JPEGs. The resize uses Pillow, else ImageMagick's `magick`, else Windows' built-in System.Drawing.
+2. After the library changes, run `net --apply`, then `art --apply`. `NET_ROOT/DVD|CD` holds hard links to every PS2 CHD, named `<ID>.<Title>.chd`. `NET_ROOT/EMBER/games/<Title>/` holds hard links to every PS1 disc CHD (PS2-Servers shows each as a virtual `.cue` + `.bin`), `discs.txt` for multi-disc games, and `bios.bin` copied from `PS1_BIOS`. Copy `ember.elf` from the RiptOPL kit's `EMBER/` into `NET_ROOT/EMBER` once (`net` says when it's missing). Ember saves its memory cards into the game folder, so the UDPFS server must not be read-only. The ID comes from each disc's `SYSTEM.CNF`. OPL boots the ID in the file name, so never take it from a DAT: 7 of 154 Redump serials were wrong.
+   - Covers become 256x368 PNGs: `<ID>_COV.png` for PS2, `<Ember folder>_COV.png` for PS1. RiptOPL showed no art for xlenore's 512x736 JPEGs. The resize uses Pillow, else ImageMagick's `magick`, else Windows' built-in System.Drawing.
 3. Server: [PS2-Servers](https://github.com/NathanNeurotic/PS2-Servers) Desktop/Core (Edge has no CHD decoder). Download the portable build and check its `.sha256.txt`.
    - It serves each `.chd` as a virtual `.iso`. Don't put an ISO of the same game next to it.
    - On Windows the exe is a GUI program, so `PS2Servers.exe serve udpfs …` exits 1 with no output. Use the app instead: on the UDPFS card set the folder to `NET_ROOT`, Bind address = LAN IP, then Start.
@@ -46,6 +46,6 @@ Read `references/console.md` for these steps:
 ## Not done yet
 
 - PS1 through POPStarter. It needs the console maker's PS1 emulator files (`POPS_IOX.PAK` + `POPS.ELF` + `IOPRP252.IMG`), dumped from Ivan's own software into `USB/POPS/`, and a CHD → VCD converter, which this skill doesn't have. Ember works without them.
-- POPStarter over UDPFS has a black-screen bug (RiptOPL #815) until RiptOPL 1.0.9, so PS1 stays on the USB.
+- POPStarter over UDPFS has a black-screen bug (RiptOPL #815) until RiptOPL 1.0.9. Ember over UDPFS has no such bug, so PS1 is served through Ember.
 
 Replaces: buying and swapping discs, and storing a second, uncompressed ISO copy of the library.

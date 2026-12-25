@@ -3,12 +3,13 @@
 
   ps2opl.py status                     one line per area: network links, USB games, covers
   ps2opl.py list [--json]              PS2 library: ISO size, whether it's on the USB, the name OPL shows
-  ps2opl.py net [--apply]              NET_ROOT/DVD|CD = hard links to every PS2 CHD, named <ID>.<Title>.chd
+  ps2opl.py net [--apply]              NET_ROOT/DVD|CD = hard links to every PS2 CHD, named <ID>.<Title>.chd,
+                                       NET_ROOT/EMBER/games/<Title>/ = hard links to every PS1 disc + BIOS
   ps2opl.py usb [--apply] [--limit N] [--delete]
                                        USB: picked PS2 games as ZSO, every PS1 game as an Ember folder + BIOS
   ps2opl.py art [--apply]              front covers into NET_ROOT/ART and USB/ART
 
-PS2-Servers' UDPFS server shows each CHD as an ISO, so the network library costs no disk space.
+PS2-Servers' UDPFS server shows each CHD as an ISO (PS1: a .cue + .bin pair), so the network library costs no disk space.
 Dry run unless --apply. --delete also removes USB games (*.zso, Ember folders) that are no longer picked.
 Config: ~/.config/ivan-the-terminal/ps2-opl.conf (template: config.example), USB picks: ps2-opl.usb.txt.
 Stdlib only, except ZSO compression, which needs `pip install lz4`.
@@ -324,6 +325,32 @@ def net_plan(root, games):
     return want, add, stale
 
 
+def ember_plan(root, sets):
+    """PS1 discs as NET_ROOT/EMBER/games/<Title>/<disc>.chd; PS2-Servers shows each CD CHD as a virtual .cue + .bin."""
+    games = root / "EMBER" / "games"
+    want = {games / title / src.name: src for title, (_, discs) in sets.items() for src in discs}
+    have = list(games.glob("*/*.chd")) if games.is_dir() else []
+    add = [(dst, src) for dst, src in want.items() if not same_file(dst, src)]
+    stale = [p for p in have if p not in want]
+    discs = {games / title / "discs.txt": "".join(f"{d.stem}.cue\n" for d in ds)
+             for title, (_, ds) in sets.items() if len(ds) > 1}
+    return want, add, stale, discs
+
+
+def bios_ok(conf):
+    bios = Path(conf["PS1_BIOS"]) if conf["PS1_BIOS"] else None
+    return bios if bios and bios.is_file() and bios.stat().st_size == 512 * 1024 else None
+
+
+def link(src, dst):
+    if dst.exists():
+        dst.unlink()
+    try:
+        os.link(src, dst)
+    except OSError as e:
+        die(f"can't hard-link {src} -> {dst} ({e}); NET_ROOT must be on the same drive as ROMS")
+
+
 def cmd_net(conf, args):
     if not conf["NET_ROOT"]:
         die(f"set NET_ROOT= in {CONF}")
@@ -333,23 +360,42 @@ def cmd_net(conf, args):
     for g in games:
         if not g.opl_id:
             print(f"no-redump-id: {g.stem} (OPL reads the ID from the image; covers need a Redump name)")
+    sets = ps1_sets(conf)
+    ps1_want, ps1_add, ps1_stale, discs = ember_plan(root, sets)
+    ember = root / "EMBER"
+    bios = bios_ok(conf)
+    if not bios:
+        print("no-bios: PS1_BIOS must name your own 512 KB PS1 BIOS (copied to EMBER/bios.bin)")
+    if sets and not (ember / "ember.elf").is_file():
+        print(f"no-ember: copy ember.elf from the RiptOPL kit's EMBER/ folder to {ember}")
+    add, stale = add + ps1_add, stale + ps1_stale
     for dst, _ in add:
         print(f"link: {dst.relative_to(root)}")
     for p in stale:
         print(f"stale: {p.relative_to(root)}")
     if args.apply:
-        for d in ("CD", "DVD", "ART", "CFG", "VMC"):
+        for d in ("CD", "DVD", "ART", "CFG", "VMC", "EMBER/games"):
             (root / d).mkdir(parents=True, exist_ok=True)
         for p in stale:
-            p.unlink()
+            if p.stat().st_nlink > 1:
+                p.unlink()
+            else:  # its ROM is gone, or it was copied in by hand: the only copy left
+                print(f"kept: {p.relative_to(root)} is the only copy; move it into ROMS or delete it yourself")
         for dst, src in add:
-            if dst.exists():
-                dst.unlink()
-            try:
-                os.link(src, dst)
-            except OSError as e:
-                die(f"can't hard-link {src} -> {dst} ({e}); NET_ROOT must be on the same drive as ROMS")
-    print(f"net: {len(want)} PS2 games, {len(add)} to link, {len(stale)} stale{'' if args.apply else ' (dry run)'}")
+            dst.parent.mkdir(exist_ok=True)
+            link(src, dst)
+        for path, text in discs.items():
+            if not path.is_file() or path.read_text(encoding="utf-8") != text:
+                path.write_text(text, encoding="utf-8")
+        for folder in (ember / "games").iterdir():  # titles that left the library
+            if folder.is_dir() and not any(folder.glob("*.chd")):
+                (folder / "discs.txt").unlink(missing_ok=True)
+                if not any(folder.iterdir()):
+                    folder.rmdir()
+        if bios and not same_file(ember / "bios.bin", bios):
+            shutil.copyfile(bios, ember / "bios.bin")
+    print(f"net: {len(want)} PS2 + {len(sets)} PS1 games, {len(add)} to link, {len(stale)} stale"
+          f"{'' if args.apply else ' (dry run)'}")
 
 
 # --- USB -------------------------------------------------------------------------------------------------------
@@ -496,9 +542,9 @@ def cmd_usb(conf, args):
             todo.append(("ember", (title, discs), folder))
     if not (ember / "ember.elf").is_file():
         problems.append(f"no {ember / 'ember.elf'}: copy the EMBER/ folder from the RiptOPL kit to the USB root")
-    bios = Path(conf["PS1_BIOS"]) if conf["PS1_BIOS"] else None
+    bios = bios_ok(conf)
     if not (ember / "bios.bin").is_file():
-        if not bios or not bios.is_file() or bios.stat().st_size != 512 * 1024:
+        if not bios:
             problems.append("PS1_BIOS must name your own 512 KB PS1 BIOS (copied to EMBER/bios.bin)")
         else:
             todo.append(("bios", bios, ember / "bios.bin"))
@@ -598,8 +644,12 @@ def cmd_art(conf, args):
     wanted = []  # (ART dir, file name, system, serials to try)
     games = ps2_games(conf)
     if conf["NET_ROOT"] and Path(conf["NET_ROOT"]).is_dir():
-        wanted += [(Path(conf["NET_ROOT"]) / "ART", f"{g.opl_id}_COV.png", "ps2", g.cover_serials)
-                   for g in games if g.opl_id]
+        root = Path(conf["NET_ROOT"])
+        wanted += [(root / "ART", f"{g.opl_id}_COV.png", "ps2", g.cover_serials) for g in games if g.opl_id]
+        if (root / "EMBER" / "games").is_dir():  # RiptOPL matches PS1 art to the Ember folder name
+            on_net = {p.name for p in (root / "EMBER" / "games").iterdir() if p.is_dir()}
+            wanted += [(root / "ART", f"{t}_COV.png", "psx", [s]) for t, (s, _) in ps1_sets(conf).items()
+                       if t in on_net and s]
     usb = Path(conf["USB"]) if conf["USB"] else None
     if usb and usb.is_dir():
         on_usb = {p.stem for d in ("CD", "DVD") if (usb / d).is_dir() for p in (usb / d).iterdir()}
@@ -655,6 +705,13 @@ def cmd_status(conf, args):
         root = Path(conf["NET_ROOT"])
         want, add, stale = net_plan(root, games)
         print(f"net: {len(want) - len(add)}/{len(want)} linked, {len(stale)} stale")
+        sets = ps1_sets(conf)
+        ps1_want, ps1_add, ps1_stale, _ = ember_plan(root, sets)
+        ember = root / "EMBER"
+        print(f"net-ps1: {len(ps1_want) - len(ps1_add)}/{len(ps1_want)} discs linked, {len(ps1_stale)} stale, "
+              f"ember.elf {'ok' if (ember / 'ember.elf').is_file() else 'missing'}, "
+              f"bios {'ok' if (ember / 'bios.bin').is_file() else 'missing'}, "
+              f"{sum((root / 'ART' / f'{t}_COV.png').is_file() for t in sets)}/{len(sets)} covers")
         print(f"net-art: {sum((root / 'ART' / f'{g.opl_id}_COV.png').is_file() for g in games if g.opl_id)}"
               f"/{len(games)} covers")
     usb = Path(conf["USB"]) if conf["USB"] else None

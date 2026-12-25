@@ -41,7 +41,7 @@ If the FMCB menu shows instead of RiptOPL, the save didn't happen or Auto's Path
 - **Network → Connection**: Protocol **UDPFS**, Access **Files**.
 - **Network → This console**: a static address outside the router's busy range, with the router as gateway and a /24 mask.
 - **Network → Server**: the PC's address. Use **Select** on the page to retry the connection.
-- **Default Menu**: **ETH Games** (the whole PS2 library). The USB page holds the PS2 favourites and the PS1 games; switch pages with D-pad Left/Right. Star games with **R3** to collect them in **Favorites**.
+- **Default Menu**: **ETH Games** (the whole PS2 and PS1 library). The USB page holds the PS2 favourites; switch pages with D-pad Left/Right. Star games with **R3** to collect them in **Favorites**.
 - **Display → Screen → Video Mode**:
   - first choice: `NTSC 704x480i (HIRES, FLICKER FILTER)` (60 Hz, lines blended).
   - if the edges are cut off or it looks wrong: `NTSC 640x448i (FLICKER-FREE)`.
@@ -61,5 +61,9 @@ Non-interlaced output stops line twitter but shows half the vertical detail. It 
 
 ## 5. PS1
 
-Ember games show up beside PS2 games on the USB page. Ember uses the BIOS at `EMBER/bios.bin`.
+Ember games come from the `EMBER/` folder beside `CD`/`DVD`, on the network share or the USB, and use the BIOS at `EMBER/bios.bin`.
+- By default each page has a PS2 view and a PS1 view: **L3** (press the left stick) switches between them.
+- One list with both: **Start → Settings → Library → Lists → PS2/PS1 Game Display = Mixed**, then Save Changes. L3 then cycles Mixed → PS2 → PS1.
+- New games on the PC show after **Select** (refresh) on that page.
+- A multi-disc game asks which disc to start (from `discs.txt`). For a disc swap in game, see Ember's own menu.
 POPStarter (`.VCD`) also needs the console maker's own `POPS_IOX.PAK` + `POPS.ELF` + `IOPRP252.IMG` in `USB/POPS/`.

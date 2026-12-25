@@ -154,6 +154,21 @@ class Net(unittest.TestCase):
             os.link(src, root / "DVD" / "SCUS_973.99.God of War.chd")
             self.assertEqual(ps2opl.net_plan(root, [g])[1], [])
 
+    def test_ember_plan_links_discs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            discs = [base / f"Xenogears (USA) (Disc {i}).chd" for i in (1, 2)]
+            for d in discs:
+                d.write_bytes(b"x")
+            games = base / "net" / "EMBER" / "games"
+            (games / "Gone").mkdir(parents=True)
+            (games / "Gone" / "Gone (USA).chd").write_bytes(b"y")
+            want, add, stale, lists = ps2opl.ember_plan(base / "net", {"Xenogears": ("SLUS-00664", discs)})
+            self.assertEqual([d for d, _ in add], [games / "Xenogears" / d.name for d in discs])
+            self.assertEqual(stale, [games / "Gone" / "Gone (USA).chd"])
+            self.assertEqual(lists, {games / "Xenogears" / "discs.txt":
+                                     "Xenogears (USA) (Disc 1).cue\nXenogears (USA) (Disc 2).cue\n"})
+
     def test_read_picks_drops_comments(self):
         with tempfile.TemporaryDirectory() as tmp:
             picks = Path(tmp) / "picks.txt"
