@@ -37,6 +37,7 @@ DAT_DIR = "https://api.github.com/repos/libretro/libretro-database/contents/meta
 DAT_SUFFIX = {"ps2": " - PlayStation 2.dat", "psx": " - PlayStation.dat"}  # Redump names them "<maker> - <system>"
 COVER_URL = {"ps2": "https://raw.githubusercontent.com/xlenore/ps2-covers/main/covers/default/{}.jpg",
              "psx": "https://raw.githubusercontent.com/xlenore/psx-covers/main/covers/default/{}.jpg"}
+COVER_SIZE = (256, 368)  # RiptOPL showed no art for xlenore's 512x736 JPEGs; small PNGs load
 DAT_MAX_AGE = 30 * 86400
 FAT32_MAX = 4 * 1024**3 - 1
 TITLE_MAX = 48  # OPL skips game names over 64 characters, and "SLUS_123.45." takes 12 of them
@@ -562,23 +563,54 @@ def cover(system, serial):
     return path
 
 
+def to_png(pairs):
+    """Resize (source, dest) cover pairs to COVER_SIZE PNGs: Pillow, else ImageMagick, else Windows' System.Drawing."""
+    w, h = COVER_SIZE
+    try:
+        from PIL import Image
+    except ImportError:
+        Image = None
+    if Image:
+        for src, dest in pairs:
+            with Image.open(src) as im:
+                im.convert("RGB").resize(COVER_SIZE, Image.LANCZOS).save(dest)
+    elif shutil.which("magick"):  # never bare "convert": on Windows that's the FAT-to-NTFS tool
+        for src, dest in pairs:
+            subprocess.run(["magick", str(src), "-resize", f"{w}x{h}!", str(dest)], check=True)
+    elif os.name == "nt":
+        ps = ("Add-Type -AssemblyName System.Drawing; "
+              "foreach ($p in (Get-Content -Raw -LiteralPath $env:COVERS | ConvertFrom-Json)) { "
+              "$s = [Drawing.Image]::FromFile($p[0]); "
+              f"$b = New-Object Drawing.Bitmap {w}, {h}; $g = [Drawing.Graphics]::FromImage($b); "
+              "$g.InterpolationMode = 'HighQualityBicubic'; "
+              f"$g.DrawImage($s, 0, 0, {w}, {h}); "
+              "$b.Save($p[1], [Drawing.Imaging.ImageFormat]::Png); $g.Dispose(); $b.Dispose(); $s.Dispose() }")
+        with tempfile.TemporaryDirectory() as tmp:
+            job = Path(tmp) / "covers.json"
+            job.write_text(json.dumps([[str(a), str(b)] for a, b in pairs]), encoding="utf-8")
+            subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps], check=True,
+                           env={**os.environ, "COVERS": str(job)})
+    else:
+        die("covers need resizing: pip install pillow, or install ImageMagick")
+
+
 def cmd_art(conf, args):
     wanted = []  # (ART dir, file name, system, serials to try)
     games = ps2_games(conf)
     if conf["NET_ROOT"] and Path(conf["NET_ROOT"]).is_dir():
-        wanted += [(Path(conf["NET_ROOT"]) / "ART", f"{g.opl_id}_COV.jpg", "ps2", g.cover_serials)
+        wanted += [(Path(conf["NET_ROOT"]) / "ART", f"{g.opl_id}_COV.png", "ps2", g.cover_serials)
                    for g in games if g.opl_id]
     usb = Path(conf["USB"]) if conf["USB"] else None
     if usb and usb.is_dir():
         on_usb = {p.stem for d in ("CD", "DVD") if (usb / d).is_dir() for p in (usb / d).iterdir()}
-        wanted += [(usb / "ART", f"{g.opl_id}_COV.jpg", "ps2", g.cover_serials)
+        wanted += [(usb / "ART", f"{g.opl_id}_COV.png", "ps2", g.cover_serials)
                    for g in games if g.opl_id and g.name in on_usb]
         if (usb / "EMBER" / "games").is_dir():
             on_usb = {p.name for p in (usb / "EMBER" / "games").iterdir() if p.is_dir()}
-            wanted += [(usb / "ART", f"{t}_COV.jpg", "psx", [s]) for t, (s, _) in ps1_sets(conf).items()
+            wanted += [(usb / "ART", f"{t}_COV.png", "psx", [s]) for t, (s, _) in ps1_sets(conf).items()
                        if t in on_usb and s]
     todo = [w for w in wanted if not (w[0] / w[1]).is_file()]
-    missing = 0
+    missing, pairs = 0, []
     for art, name, system, serials in todo:
         if not args.apply:
             print(f"cover: {art.parent.name}/ART/{name}")
@@ -593,7 +625,11 @@ def cmd_art(conf, args):
             print(f"no-cover: {name} ({', '.join(serials)} not in xlenore/{system}-covers)")
             continue
         art.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(src, art / name)
+        pairs.append((src, art / name))
+    if pairs:
+        to_png(pairs)
+        for _, dest in pairs:  # covers from older runs were the JPEGs RiptOPL ignores
+            dest.with_suffix(".jpg").unlink(missing_ok=True)
     print(f"art: {len(wanted)} covers wanted, {len(todo)} to add, {missing} not found{'' if args.apply else ' (dry run)'}")
 
 
@@ -619,7 +655,7 @@ def cmd_status(conf, args):
         root = Path(conf["NET_ROOT"])
         want, add, stale = net_plan(root, games)
         print(f"net: {len(want) - len(add)}/{len(want)} linked, {len(stale)} stale")
-        print(f"net-art: {sum((root / 'ART' / f'{g.opl_id}_COV.jpg').is_file() for g in games if g.opl_id)}"
+        print(f"net-art: {sum((root / 'ART' / f'{g.opl_id}_COV.png').is_file() for g in games if g.opl_id)}"
               f"/{len(games)} covers")
     usb = Path(conf["USB"]) if conf["USB"] else None
     if usb and usb.is_dir():
