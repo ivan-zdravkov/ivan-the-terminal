@@ -1,6 +1,6 @@
 {
   "name": "retro",
-  "version": "0.7.0",
+  "version": "0.7.1",
   "description": "Keep an emulation library tidy and playable: audit (formats, playlists, 50 Hz titles, duplicates, junk), convert to CHD/RVZ, build multi-disc playlists, and sync systems to an Android handheld or SD card. Play the PS2/PS1 library on a real PS2 with RiptOPL: every PS2 CHD over the network with no extra space, favourites and PS1 games on the USB, covers, FreeMcBoot autoboot. Install and configure Xbox 360, PS3 and Switch emulators around one library (saves, firmware, 1440p, 60 fps patches). Add PC and emulated games to Steam (non-Steam shortcuts) and Apollo/Sunshine for Moonlight, with SteamGridDB art. Tune PC games' graphics to the rig and the player's taste (fps tiers, FSR 4, frame gen, OptiScaler), with backups and a daily unattended pass for new games. Hunt original boxed games on Bulgarian classifieds (OLX.bg, Bazar.bg, Facebook) from a want list, twice a day, with bootlegs dropped and prices in euros. Simulate WoW: Forever builds, weapons and one-button macros from the live Wowhead talent calculator, for open-world kill speed and dungeon dps.",
   "author": {
     "name": "Ivan Zdravkov",

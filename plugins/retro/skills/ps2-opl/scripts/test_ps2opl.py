@@ -1,12 +1,13 @@
-"""Tests for ps2opl: names, DAT lookups, ISO 9660 parsing, ZSO layout and the network link plan."""
+"""Tests for ps2opl: names, DAT lookups, ISO 9660 parsing, ZSO layout, the network link plan and covers."""
 import importlib.util
 import os
+import shutil
 import sys
 import tempfile
 import unittest
 import unittest.mock
 from pathlib import Path
-from struct import unpack
+from struct import pack, unpack
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -166,6 +167,31 @@ class Net(unittest.TestCase):
         chosen, problems = ps2opl.match_picks(games, ["god of war (usa)", "Jak", "Halo", "God of"])
         self.assertEqual([g.stem for g in chosen], ["God of War (USA)", "Jak 3 (USA)"])
         self.assertEqual(problems, ["pick 'Halo': no match", "pick 'God of': 2 matches"])
+
+
+def bmp(w, h):
+    """A w x h 24-bit BMP, enough for any cover resizer to read."""
+    row = (b"\x20\x40\x80" * w).ljust((w * 3 + 3) // 4 * 4, b"\0")
+    data = row * h
+    head = b"BM" + pack("<IHHI", 54 + len(data), 0, 0, 54)
+    return head + pack("<IiiHHIIiiII", 40, w, h, 1, 24, 0, len(data), 2835, 2835, 0, 0) + data
+
+
+@unittest.skipUnless(importlib.util.find_spec("PIL") or shutil.which("magick") or os.name == "nt",
+                     "no image resizer")
+class Covers(unittest.TestCase):
+    def test_to_png_resizes(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            pairs = []
+            for i in range(2):
+                src = Path(tmp) / f"it's {i}.bmp"
+                src.write_bytes(bmp(5, 7))
+                pairs.append((src, Path(tmp) / f"SLUS_200.6{i}_COV.png"))
+            ps2opl.to_png(pairs)
+            for _, dest in pairs:
+                head = dest.read_bytes()[:24]
+                self.assertEqual(head[:8], b"\x89PNG\r\n\x1a\n")
+                self.assertEqual(unpack(">II", head[16:24]), ps2opl.COVER_SIZE)
 
 
 if __name__ == "__main__":

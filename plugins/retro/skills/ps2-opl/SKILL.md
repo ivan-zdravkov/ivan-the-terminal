@@ -12,10 +12,13 @@ Console model, IPs and what's installed where are in the overlay (`profile/conso
 
 1. `itt run ps2-opl status` prints one line each for network links, covers and the USB.
 2. After the library changes, run `net --apply`, then `art --apply`. `NET_ROOT/DVD|CD` holds hard links to every PS2 CHD, named `<ID>.<Title>.chd`. The ID comes from each disc's `SYSTEM.CNF`. OPL boots the ID in the file name, so never take it from a DAT: 7 of 154 Redump serials were wrong.
-3. Server: [PS2-Servers](https://github.com/NathanNeurotic/PS2-Servers) Desktop/Core (Edge has no CHD decoder). Download the portable build and check its `.sha256.txt`, then run `PS2Servers.exe serve udpfs --root-dir <NET_ROOT>`.
+   - Covers become 256x368 PNGs (`<ID>_COV.png`). RiptOPL showed no art for xlenore's 512x736 JPEGs. The resize uses Pillow, else ImageMagick's `magick`, else Windows' built-in System.Drawing.
+3. Server: [PS2-Servers](https://github.com/NathanNeurotic/PS2-Servers) Desktop/Core (Edge has no CHD decoder). Download the portable build and check its `.sha256.txt`.
    - It serves each `.chd` as a virtual `.iso`. Don't put an ISO of the same game next to it.
-   - For hands-free play, start it at logon (Task Scheduler on Windows, a user service on Linux).
+   - On Windows the exe is a GUI program, so `PS2Servers.exe serve udpfs …` exits 1 with no output. Use the app instead: on the UDPFS card set the folder to `NET_ROOT`, Bind address = LAN IP, then Start.
+   - Hands-free: quit it from the tray, set `"autostart_last_config": true` in `data/launcher.json` (1.0.4 has no switch for it in the UI), and open the exe at logon (a Task Scheduler logon task with the exe's folder as working directory). It then sits in the tray and restarts the last servers.
    - Firewall: allow the exe inbound only from the PS2's address (UDP 62966 plus a data port), on any network profile. Ask Ivan to run the elevated command himself.
+   - The PS2 finds a UDPFS server by broadcast: RiptOPL has no server address field for it.
 4. USB:
    - `list` shows the PS2 titles with ISO sizes. Ivan picks, then you run `usb` (dry run) and `usb --apply`.
    - It takes long, so run it in the background. `--limit N` runs a test batch.
