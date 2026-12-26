@@ -10,7 +10,7 @@ Autoboot needs it on the card, not only on the USB.
 1. On the PC, copy these from the release zip (`RIPTOPL-<version>.zip`) to the USB root:
    - `APP_RIPTOPL.psu`
    - `EMBER/`, for PS1
-   - `CHT/`, optional cheats
+   - `CHT/`, cheats (the kit's `cht.tar`; `cheats --apply` adds one checked `.cht` per game)
 2. On the PS2: FMCB menu → **uLaunchELF** → **FileBrowser**. You get the device list (`mc0:/`, `mc1:/`, `mass:/`, `MISC/`, ...).
 3. Open `mc0:/`. If `APP_RIPTOPL` with `RIPTOPL.ELF` inside is already there, skip to part 2.
 4. Back on the device list, open `mass:/`. Highlight `APP_RIPTOPL.psu`, then **R1 → Copy**.
@@ -68,3 +68,26 @@ Ember games come from the `EMBER/` folder beside `CD`/`DVD`, on the network shar
 - New games on the PC show after **Select** (refresh) on that page.
 - A multi-disc game asks which disc to start (from `discs.txt`). For a disc swap in game, see Ember's own menu.
 POPStarter (`.VCD`) also needs the console maker's own `POPS_IOX.PAK` + `POPS.ELF` + `IOPRP252.IMG` in `USB/POPS/`.
+
+## 6. Game info and cheats
+
+After `art --apply` and `cheats --apply` on the PC, press **Select** on the game page once so RiptOPL rereads the share.
+
+Info page:
+1. Highlight a game and press **Square**: background, two screenshots, title, genre, developer, release date, description, and icons for players, rating, video mode, scan and aspect.
+2. **Circle** goes back to the list.
+3. Optional: **Start → Settings → Interface → Show CFG Titles in Game Lists** = On, then Save Changes. The list then shows the full titles ("Grand Theft Auto: San Andreas") instead of the file names.
+
+PS2 cheats (games with a `CHT/<ID>.cht`; `cheats` prints which):
+1. Start the game as usual with **Cross**.
+2. A cheat list opens before the game boots. The master code is always on. The 60 fps patch, when the game has one, is already ticked. Everything else is off.
+3. Tick or untick cheats with the confirm button, then start the game as the on-screen hint shows. RiptOPL remembers the picks for the next launch.
+4. To switch cheats while playing: **Start → Settings → PS2 Games → In-game reset → In-Game Menu (Beta)** = On, then Save Changes. In game, hold **L1+L2+R1+R2+Start+Select**: the game pauses. Pick **Cheats**, switch cheats on or off, then **Resume**. Switching a cheat off stops it writing; values it already set stay.
+5. A 60 fps patch was made for PCSX2, which can overclock the PS2's CPU. On a real PS2 the game may slow down in busy scenes. If it does, untick the patch at launch.
+6. If a game won't boot with cheats, untick everything at launch. If it still won't boot, turn cheats off for that game: **Triangle → Game Settings → Cheats → Enable Cheats** = Off, then Save.
+
+PS1 cheats (Ember, every game):
+1. In game, hold **L1+L2+R1+R2+Select+Start**: Ember's menu opens and the game pauses.
+2. **Cheats Manager** lists the game's GameShark cheats, all off. Switch the ones you want, then **Resume Game**.
+3. Ember forgets the choice when you leave the game. Turning a cheat off puts back what it changed.
+4. PS1 games have no 60 fps patches here: the PC emulator's patches need a CPU overclock that a PS2 can't do.

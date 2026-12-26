@@ -1,6 +1,6 @@
 ---
 name: ps2-opl
-description: Play the PS2/PS1 CHD library on a real PS2 with RiptOPL (Open PS2 Loader fork) - every PS2 and PS1 game served from the PC with no extra disk space, favourites on the USB stick, covers, FreeMcBoot autoboot, CRT flicker fixes. Use when Ivan mentions his PS2, OPL, RiptOPL, FreeMcBoot, PS2 games over the network, the PS2 USB stick or PS2 flicker on the CRT.
+description: Play the PS2/PS1 CHD library on a real PS2 with RiptOPL (an OPL fork) - every game served from the PC with no extra space, USB favourites, art and the info page, cheats with 60 fps patches, FreeMcBoot autoboot, CRT flicker fixes. Use when Ivan mentions his PS2, OPL, RiptOPL, FreeMcBoot, PS2 games over the network or USB, game art or info, PS2/PS1 cheats or PS2 flicker.
 ---
 
 # PS2 loader (RiptOPL)
@@ -10,9 +10,18 @@ Console model, IPs and what's installed where are in the overlay (`profile/conso
 
 ## PC side
 
-1. `itt run ps2-opl status` prints one line each for network links, covers and the USB.
-2. After the library changes, run `net --apply`, then `art --apply`. `NET_ROOT/DVD|CD` holds hard links to every PS2 CHD, named `<ID>.<Title>.chd`. `NET_ROOT/EMBER/games/<Title>/` holds hard links to every PS1 disc CHD (PS2-Servers shows each as a virtual `.cue` + `.bin`), `discs.txt` for multi-disc games, and `bios.bin` copied from `PS1_BIOS`. Copy `ember.elf` from the RiptOPL kit's `EMBER/` into `NET_ROOT/EMBER` once (`net` says when it's missing). Ember saves its memory cards into the game folder, so the UDPFS server must not be read-only. The ID comes from each disc's `SYSTEM.CNF`. OPL boots the ID in the file name, so never take it from a DAT: 7 of 154 Redump serials were wrong.
-   - Covers become 256x368 PNGs: `<ID>_COV.png` for PS2, `<Ember folder>_COV.png` for PS1. RiptOPL showed no art for xlenore's 512x736 JPEGs. The resize uses Pillow, else ImageMagick's `magick`, else Windows' built-in System.Drawing.
+1. `itt run ps2-opl status` prints one line each for network links, covers, the info page, cheats and the USB.
+2. After the library changes, run `net --apply`, then `art --apply`, then `cheats --apply`. `NET_ROOT/DVD|CD` holds hard links to every PS2 CHD, named `<ID>.<Title>.chd`. `NET_ROOT/EMBER/games/<Title>/` holds hard links to every PS1 disc CHD (PS2-Servers shows each as a virtual `.cue` + `.bin`), `discs.txt` for multi-disc games, and `bios.bin` copied from `PS1_BIOS`. Copy `ember.elf` from the RiptOPL kit's `EMBER/` into `NET_ROOT/EMBER` once (`net` says when it's missing). Ember saves its memory cards into the game folder, so the UDPFS server must not be read-only. The ID comes from each disc's `SYSTEM.CNF`. OPL boots the ID in the file name, so never take it from a DAT: 7 of 154 Redump serials were wrong.
+   - Art is named `<ID>_<kind>.png` for PS2 and `<Ember folder>_<kind>.png` for PS1. RiptOPL loads PNG only.
+     - Covers (`COV`) are xlenore's, resized to 256x368 PNGs: RiptOPL showed no art for its 512x736 JPEGs. The resize uses Pillow, else ImageMagick's `magick`, else Windows' built-in System.Drawing.
+     - The info page (Square) and themes use `BG` (640x480), `SCR` + `SCR2` (250x188 screenshots), `COV2` (back), `LAB` (spine), `ICO` and `LGO`. They come from the OPL Manager art dump by disc ID (Luden02/psx-ps2-opl-art-database, already in OPL's sizes). Missing backgrounds and screenshots fall back to libretro-thumbnails' title screens and snaps by Redump name, resized.
+     - The info page text goes into `CFG/<ID>.cfg` (PS1: `CFG/<Ember folder>.cfg`): Title, Description, Developer, Genre, Release, and `players/N`, `rating/N`, `scan/…`, `aspect/…` for the icons. It comes from CosmicScale's OPL-CFG-Database, with gaps filled from VTSTech's PS2-OPL-CFG (only well-formed icon values; its Vmode is junk). `Vmode` comes from the region tag. Keys already in a CFG are never changed, so settings made on the console stay.
+   - Cheats (`cheats --apply`). Every source is checked against the disc first, because a cheat for another version can crash the game:
+     - PS2: `CHT/<ID>.cht`, which wins over the kit's `cht.tar`. The pack's master code hangs its widescreen codes under a comment, so RiptOPL would always run them; the generated file keeps only the hooks. A hook (a `9…` line) must name an instruction the boot ELF really has there.
+     - The 60 fps patch is the pack's "PCSX2: 60 fps", taken only when its addresses are all in PCSX2's own patch file for the ELF's CRC (CRC = all ELF words XORed). Gameplay cheats come from CheatDevicePS2's database: the version whose own master code hooks the ELF. Widescreen, no-interlacing and 480p codes stay out.
+     - The CFG gets per-game cheats in Select mode with the 60 fps patch ticked (`$CheatsSource=1`, `$EnableCheat=1`, `$CheatMode=1`, `$CheatSel000=…`). At launch the picker shows every cheat with that one ticked. Not written when the CFG already has cheat settings.
+     - PS1: `EMBER/games/<folder>/Cheats.txt` from DuckStation's chtdb by serial, classic GameShark codes only, all off. DuckStation's PS1 60 fps patches need its CPU overclock, so none are taken.
+     - Existing cheat files are skipped. To rebuild one, delete it and its cheat keys in the CFG.
 3. Server: [PS2-Servers](https://github.com/NathanNeurotic/PS2-Servers) Desktop/Core (Edge has no CHD decoder). Download the portable build and check its `.sha256.txt`.
    - It serves each `.chd` as a virtual `.iso`. Don't put an ISO of the same game next to it.
    - On Windows the exe is a GUI program, so `PS2Servers.exe serve udpfs …` exits 1 with no output. Use the app instead: on the UDPFS card set the folder to `NET_ROOT`, Bind address = LAN IP, then Start.
@@ -34,6 +43,7 @@ Read `references/console.md` for these steps:
 - install RiptOPL to the memory card
 - make FreeMcBoot boot straight into it (hold R1 for the FMCB menu) and remove menu items
 - RiptOPL's device, network (UDPFS, static IP), default page and video settings
+- the info page and cheats at launch and in game
 - the per-game flicker fixes
 
 ## Flicker on a 15 kHz CRT (no 480p over RGB SCART)

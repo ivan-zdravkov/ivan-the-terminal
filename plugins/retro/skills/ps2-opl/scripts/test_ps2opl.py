@@ -1,4 +1,4 @@
-"""Tests for ps2opl: names, DAT lookups, ISO 9660 parsing, ZSO layout, the network link plan and covers."""
+"""Tests for ps2opl: names, DAT lookups, ISO 9660 parsing, ZSO layout, the network link plan, art, info and cheats."""
 import importlib.util
 import os
 import shutil
@@ -7,7 +7,7 @@ import tempfile
 import unittest
 import unittest.mock
 from pathlib import Path
-from struct import pack, unpack
+from struct import iter_unpack, pack, unpack
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -207,6 +207,90 @@ class Covers(unittest.TestCase):
                 head = dest.read_bytes()[:24]
                 self.assertEqual(head[:8], b"\x89PNG\r\n\x1a\n")
                 self.assertEqual(unpack(">II", head[16:24]), ps2opl.COVER_SIZE)
+            ps2opl.to_png(pairs[:1], (250, 188))
+            self.assertEqual(unpack(">II", pairs[0][1].read_bytes()[16:24]), (250, 188))
+
+
+class Info(unittest.TestCase):
+    def test_parse_info_drops_junk(self):
+        text = ("CfgVersion=7\nTitle=Grand Theft Auto: San Andreas\nVmode= San Fierro is San Francisco\n"
+                "Players=players/2\nScan=480i\nDescription=Line one   two\n")
+        self.assertEqual(ps2opl.parse_info(text), {"Title": "Grand Theft Auto: San Andreas", "Players": "players/2",
+                                                   "Description": "Line one two"})
+
+    def test_cfg_update_keeps_console_settings(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            cfg = Path(tmp) / "CFG" / "SLUS_123.45.cfg"
+            cfg.parent.mkdir()
+            cfg.write_text("$EnableCheat=0\nTitle=Mine\n", encoding="utf-8")
+            self.assertTrue(ps2opl.cfg_update(cfg, {"Title": "Theirs", "Genre": "RPG", "$EnableCheat": "1"}))
+            self.assertEqual(cfg.read_text(encoding="utf-8"), "$EnableCheat=0\nTitle=Mine\nGenre=RPG\n")
+            self.assertFalse(ps2opl.cfg_update(cfg, {"Genre": "Action"}))
+
+    def test_art_sources_fall_back_to_libretro(self):
+        t = ps2opl.Title(Path("net"), "Ratchet & Clank", "psx", "", [], "Ratchet & Clank (USA)", Path("x.chd"))
+        srcs = ps2opl.art_sources(t)
+        self.assertEqual(srcs["COV"], [])  # no serial, no OPL Manager ID
+        self.assertEqual([size for _, size in srcs["BG"]], [(640, 480), (640, 480)])
+        self.assertEqual(srcs["LAB"], [])
+
+
+def elf_image(vaddr, words):
+    """A minimal ELF: one loadable segment holding words at vaddr."""
+    body = pack(f"<{len(words)}I", *words)
+    head = bytearray(52)
+    head[:4] = b"\x7fELF"
+    head[28:32] = (52).to_bytes(4, "little")
+    head[42:46] = pack("<HH", 32, 1)
+    return bytes(head) + pack("<8I", 1, 84, vaddr, vaddr, len(body), len(body), 5, 4) + body
+
+
+class Cheats(unittest.TestCase):
+    def test_parse_cht_codes_under_a_comment_stay_with_the_cheat_above(self):
+        text = ('﻿"Game /ID SLUS_123.45"\r\nMastercode\r\n90100144 0c046562\r\n//901259d8 0c04961e\r\n\r\n'
+                "// 16:9\r\n202af750 3f1f3b64\r\nStory Codes\r\nInfinite Health\r\n20123456 00000064\r\n")
+        self.assertEqual(ps2opl.parse_cht(text), [("Mastercode", ["90100144 0C046562", "202AF750 3F1F3B64"]),
+                                                  ("Infinite Health", ["20123456 00000064"])])
+
+    def test_hooks_are_checked_against_the_elf(self):
+        elf = elf_image(0x100000, [0, 0x0C046562, 7])
+        self.assertEqual(ps2opl.good_hooks(elf, ["90100004 0C046562", "20100000 00000001"]), (["90100004 0C046562"], True))
+        self.assertEqual(ps2opl.good_hooks(elf, ["90100004 0C099999"]), ([], False))
+        self.assertEqual(ps2opl.good_hooks(elf, ["90900000 0C046562"]), (["90900000 0C046562"], None))
+        crc = 0
+        for (w,) in iter_unpack("<I", elf):
+            crc ^= w
+        self.assertEqual(ps2opl.elf_crc(elf), f"{crc:08X}")
+
+    def test_db_cheats_takes_the_version_that_hooks_this_disc(self):
+        elf = elf_image(0x100000, [0x0C000001])
+        right, wrong = ("Enable Code (Must Be On)", ["90100000 0C000001"]), ("Mastercode", ["90100000 0C000002"])
+        db = {"Soul Calibur II": [[right, ("Infinite Health", ["20000010 00000001"])]],
+              "Soul Calibur II (Version 1.1)": [[wrong, ("Infinite Time", ["20000020 00000001"])]],
+              "Tekken 4": [[right, ("Other Game", ["20000030 00000001"])]]}
+        index = [(ps2opl.title_words(n), n) for n in db]
+        name, cheats, hooks = ps2opl.db_cheats(db, index, "Soulcalibur II", elf)
+        self.assertEqual((name, hooks), ("Soul Calibur II", ["90100000 0C000001"]))
+        self.assertIsNone(ps2opl.db_cheats(db, index, "Ridge Racer V", elf))
+
+    def test_title_score(self):
+        w = ps2opl.title_words
+        self.assertEqual(ps2opl.title_score(w("Grand Theft Auto III"), w("Grand Theft Auto 3")), 1.0)
+        self.assertEqual(ps2opl.title_score(w("Disney's Tarzan - Untamed"), w("Tarzan-Untamed")), 1.0)
+        self.assertLess(ps2opl.title_score(w("Jak 3"), w("Jak X-Combat Racing")), 0.5)
+
+    def test_pnach_addresses_include_conditionals(self):
+        text = ("[60 FPS]\npatch=1,EE,2023749C,extended,2C420000\npatch=1,EE,E0010001,extended,005FBFB4\n"
+                "patch=0,EE,0032C9D0,word,00000001\n//patch=1,EE,20999999,extended,0\n")
+        self.assertEqual(ps2opl.pnach_parse(text), {0x23749C, 0x0010001, 0x5FBFB4, 0x32C9D0})
+
+    def test_ember_cheats_keeps_plain_gameshark(self):
+        text = ("; CHTDB: [ Game ]\n[Infinite Health]\nType = Gameshark\nActivation = EndFrame\n800EC2C8 0005 ; hp\n\n"
+                "[Pick a Level]\nOption = One:0001\n800F0000 ????\n\n[Lives\\P1 Infinite]\n800F448C 0064\n\n"
+                "[Widescreen 16:9]\n800F0010 0001\n\n[Moon Jump]\nActivation = Manual\nD00F0000 0001\n\n"
+                "[*Always On]\n90000000 00000000\n")
+        self.assertEqual(ps2opl.ember_cheats(text), [("Infinite Health", ["800EC2C8 0005"]),
+                                                     ("Lives - P1 Infinite", ["800F448C 0064"])])
 
 
 if __name__ == "__main__":
