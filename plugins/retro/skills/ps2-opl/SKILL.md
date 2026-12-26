@@ -39,7 +39,7 @@ Read `references/console.md` for these steps:
 ## Flicker on a 15 kHz CRT (no 480p over RGB SCART)
 
 - Play 60 Hz releases (NTSC-U). PAL games at 50 Hz flicker most. rom-library flags 50 Hz titles.
-- Menu flicker: set the menu's video mode to `NTSC 640x224p` (240p, never interlaced), see the reference. It only affects the menu.
+- Menu flicker: set the menu's video mode to `NTSC 704x480i (HIRES, FLICKER FILTER)`: sharp and calm on a 15 kHz CRT. 240p / FLICKER-FREE never flicker but halve the detail. See the reference. It only affects the menu.
 - Games have no universal deflicker like the Wii's. Per game, use GSM "NTSC Non Interlaced" (240p): it stops interlace twitter but halves vertical detail. If the game shakes, add "Emulate FIELD Flipping"; if it breaks in FMVs, turn GSM off. Record what works per game in the overlay.
 - Lowering the TV's contrast and sharpness helps with bright 480i flicker.
 
