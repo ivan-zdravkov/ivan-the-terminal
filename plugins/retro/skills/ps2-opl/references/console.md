@@ -43,9 +43,10 @@ If the FMCB menu shows instead of RiptOPL, the save didn't happen or Auto's Path
 - **Network → Server**: the PC's address. Use **Select** on the page to retry the connection.
 - **Default Menu**: **ETH Games** (the whole PS2 and PS1 library). The USB page holds the PS2 favourites; switch pages with D-pad Left/Right. Star games with **R3** to collect them in **Favorites**.
 - **Display → Screen → Video Mode**:
-  - first choice: `NTSC 704x480i (HIRES, FLICKER FILTER)` (60 Hz, lines blended).
-  - if the edges are cut off or it looks wrong: `NTSC 640x448i (FLICKER-FREE)`.
-  - after the change, **hold** Cross to keep it; 10 seconds without input goes back to the old mode.
+  - first choice on a 15 kHz CRT over RGB/composite: `NTSC 640x224p` (240p at 60 Hz, like a 16-bit console). It isn't interlaced, so the menu can't flicker; text is coarser.
+  - if 240p looks too coarse: `NTSC 640x448i (FLICKER-FREE)` (both fields show the same lines), then `NTSC 704x480i (HIRES, FLICKER FILTER)` (lines blended; untested on hardware upstream).
+  - avoid Auto/PAL modes on a PAL console: 50 Hz interlace flickers most.
+  - after the change, **hold** Cross to keep it (about 2 s, until the bar fills); 10 seconds without input goes back to the old mode. Then Save Changes.
 - Recovery at boot: hold **Triangle + Circle** to force Auto (interlaced).
 - Leave a game: hold **L1+L2+R1+R2**, then press **Start+Select**.
 - **System → General → IGR Path** = `mc0:/APP_RIPTOPL/RIPTOPL.ELF` makes a reset come back to the list.
