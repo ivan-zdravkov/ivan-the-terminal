@@ -7,7 +7,11 @@
                                        NET_ROOT/EMBER/games/<Title>/ = hard links to every PS1 disc + BIOS
   ps2opl.py usb [--apply] [--limit N] [--delete]
                                        USB: picked PS2 games as ZSO, every PS1 game as an Ember folder + BIOS
-  ps2opl.py art [--apply]              front covers into NET_ROOT/ART and USB/ART
+  ps2opl.py art [--apply]              covers and the info page (Square) on NET_ROOT and USB: back cover, spine, icon,
+                                       logo, background and 2 screenshots (ART/), title, description, developer,
+                                       genre, release, players and rating (CFG/)
+  ps2opl.py cheats [--apply]           PS2: CHT/<ID>.cht with the master code, the disc's own 60 fps patch (ticked)
+                                       and gameplay cheats, no widescreen; PS1: Ember Cheats.txt with GameShark cheats
 
 PS2-Servers' UDPFS server shows each CHD as an ISO (PS1: a .cue + .bin pair), so the network library costs no disk space.
 Dry run unless --apply. --delete also removes USB games (*.zso, Ember folders) that are no longer picked.
@@ -21,14 +25,17 @@ import re
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
+import unicodedata
 import urllib.error
+import urllib.parse
 import urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from struct import pack, unpack
+from struct import error as StructError, iter_unpack, pack, unpack, unpack_from
 
 CONF_DIR = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "ivan-the-terminal"
 CONF = CONF_DIR / "ps2-opl.conf"
@@ -39,6 +46,32 @@ DAT_SUFFIX = {"ps2": " - PlayStation 2.dat", "psx": " - PlayStation.dat"}  # Red
 COVER_URL = {"ps2": "https://raw.githubusercontent.com/xlenore/ps2-covers/main/covers/default/{}.jpg",
              "psx": "https://raw.githubusercontent.com/xlenore/psx-covers/main/covers/default/{}.jpg"}
 COVER_SIZE = (256, 368)  # RiptOPL showed no art for xlenore's 512x736 JPEGs; small PNGs load
+# The rest of the art, by RiptOPL suffix: (OPL Manager's file, libretro-thumbnails folders to fall back on, their resize)
+ART = {"COV2": ("COV2", (), None), "LAB": ("LAB", (), None), "ICO": ("ICO", (), None), "LGO": ("LGO", (), None),
+       "BG": ("BG_00", ("Named_Titles", "Named_Snaps"), (640, 480)), "SCR": ("SCR_00", ("Named_Snaps",), (250, 188)),
+       "SCR2": ("SCR_01", ("Named_Titles",), (250, 188))}
+OPLM_URL = "https://raw.githubusercontent.com/Luden02/psx-ps2-opl-art-database/main/{system}/{id}/{id}_{kind}.png"
+THUMB_URL = "https://raw.githubusercontent.com/libretro-thumbnails/{system}/master/{kind}/{name}.png"
+SYSTEMS = {"ps2": ("PS2", "Sony_-_PlayStation_2"), "psx": ("PS1", "Sony_-_PlayStation")}  # OPL Manager, libretro
+INFO_URL = {"ps2": ("https://raw.githubusercontent.com/CosmicScale/OPL-CFG-Database/main/PS2_eng/{}.cfg",
+                    "https://raw.githubusercontent.com/VTSTech/PS2-OPL-CFG/master/CFG/{}.cfg"),
+            "psx": ("https://raw.githubusercontent.com/CosmicScale/OPL-CFG-Database/main/PS1_eng/{}.cfg",)}
+INFO_KEYS = ("Title", "Description", "Developer", "Genre", "Release", "Players", "Rating", "Scan", "Aspect")
+ICON_VALUE = re.compile(r"(?:players|rating|scan|aspect)/\w+")  # attribute images: "players/2" shows Players_2
+PAL = re.compile(r"Europe|Australia|UK|France|Germany|Spain|Italy|Netherlands")
+PNG = b"\x89PNG\r\n\x1a\n"
+PS2_CHEAT_DB = "https://raw.githubusercontent.com/root670/CheatDevicePS2/master/CheatDatabase.txt"
+PNACH_URL = "https://raw.githubusercontent.com/PCSX2/pcsx2_patches/main/patches/{}_{}.pnach"
+PS1_CHEAT_URL = "https://raw.githubusercontent.com/duckstation/chtdb/master/cheats/{}.cht"
+CODE = re.compile(r"([0-9A-Fa-f]{8}) ([0-9A-Fa-f]{8})")
+PS1_CODE = re.compile(r"((?:80|30|D[0-3]|E[0-3]|50|1[01F]|2[01]|C[0-2])[0-9A-Fa-f]{6}) ([0-9A-Fa-f]{4})")  # GameShark
+MASTER = re.compile(r"master ?code|must be on|^enable code", re.I)
+FPS = re.compile(r"\b60 ?fps\b", re.I)
+UNWANTED = re.compile(r"wide ?screen|16:9|interlac|progressive|480p", re.I)  # a 4:3 CRT over RGB SCART
+CHEATS_MAX, HOOKS_MAX, NAME_MAX = 250, 5, 128  # RiptOPL's limits per game: cheats, master code hooks, name length
+EMBER_CHEATS_MAX = 100
+ROMAN = {"ii": "2", "iii": "3", "iv": "4", "vi": "6", "vii": "7", "viii": "8", "ix": "9"}
+FILLER = {"the", "a", "an", "of", "and", "s", "disney", "disneys", "pixar", "dreamworks"}
 DAT_MAX_AGE = 30 * 86400
 FAT32_MAX = 4 * 1024**3 - 1
 TITLE_MAX = 48  # OPL skips game names over 64 characters, and "SLUS_123.45." takes 12 of them
@@ -389,7 +422,8 @@ def cmd_net(conf, args):
                 path.write_text(text, encoding="utf-8")
         for folder in (ember / "games").iterdir():  # titles that left the library
             if folder.is_dir() and not any(folder.glob("*.chd")):
-                (folder / "discs.txt").unlink(missing_ok=True)
+                for made in ("discs.txt", "Cheats.txt"):
+                    (folder / made).unlink(missing_ok=True)
                 if not any(folder.iterdir()):
                     folder.rmdir()
         if bios and not same_file(ember / "bios.bin", bios):
@@ -591,17 +625,51 @@ def cmd_usb(conf, args):
             dest.with_name(dest.name + ".part").unlink(missing_ok=True)
 
 
-# --- covers ----------------------------------------------------------------------------------------------------
+# --- art and the info page -------------------------------------------------------------------------------------
 
-def cover(system, serial):
-    m = SERIAL.match(serial)  # "SLUS-20504GH" (Greatest Hits) -> "SLUS-20504"; anything else isn't a serial
-    if not m:
-        return None
-    serial = f"{m.group(1)}-{m.group(2)}{m.group(3)}"
-    path = CACHE / f"covers-{system}" / f"{serial}.jpg"
+@dataclass
+class Title:
+    """A game on one device. RiptOPL names its art and CFG after `name`: the boot ID (PS2) or the Ember folder (PS1)."""
+    root: Path
+    name: str
+    system: str  # ps2 or psx
+    gid: str  # the ID the art and info databases use, e.g. SLUS_006.64 ("" when the DAT has no serial)
+    serials: list
+    stem: str  # Redump name of the (first) disc
+    src: Path
+
+
+def disc_id(serial):
+    """SLUS-00664 -> SLUS_006.64, the form OPL file names use."""
+    m = SERIAL.match(serial or "")
+    return f"{m.group(1)}_{m.group(2)}.{m.group(3)}" if m else ""
+
+
+def titles(conf):
+    """Every game on the network share and on the USB stick."""
+    games, sets = ps2_games(conf), ps1_sets(conf)
+    roots = []
+    if conf["NET_ROOT"] and Path(conf["NET_ROOT"]).is_dir():
+        roots.append((Path(conf["NET_ROOT"]), None))
+    usb = Path(conf["USB"]) if conf["USB"] else None
+    if usb and usb.is_dir():
+        roots.append((usb, {p.stem for d in ("CD", "DVD") if (usb / d).is_dir() for p in (usb / d).iterdir()}))
+    out = []
+    for root, on in roots:
+        out += [Title(root, g.opl_id, "ps2", g.opl_id, g.cover_serials, g.stem, g.src)
+                for g in games if g.opl_id and (on is None or g.name in on)]
+        ember = root / "EMBER" / "games"
+        here = {p.name for p in ember.iterdir() if p.is_dir()} if ember.is_dir() else set()
+        out += [Title(root, t, "psx", disc_id(s), [s] if s else [], ds[0].stem, ds[0])
+                for t, (s, ds) in sets.items() if t in here]
+    return out
+
+
+def cached(url, path):
+    """path, downloaded from url the first time; None when the server has no such file."""
     if not path.is_file():
         try:
-            fetch(COVER_URL[system].format(serial), path)
+            fetch(url, path)
         except urllib.error.HTTPError as e:
             if e.code == 404:
                 return None
@@ -609,9 +677,37 @@ def cover(system, serial):
     return path
 
 
-def to_png(pairs):
-    """Resize (source, dest) cover pairs to COVER_SIZE PNGs: Pillow, else ImageMagick, else Windows' System.Drawing."""
-    w, h = COVER_SIZE
+def cover(system, serial):
+    m = SERIAL.match(serial)  # "SLUS-20504GH" (Greatest Hits) -> "SLUS-20504"; anything else isn't a serial
+    if not m:
+        return None
+    serial = f"{m.group(1)}-{m.group(2)}{m.group(3)}"
+    return cached(COVER_URL[system].format(serial), CACHE / f"covers-{system}" / f"{serial}.jpg")
+
+
+def art_sources(t):
+    """{suffix: [(download, size)]}, best source first. download() gives a cached file or None; size None = use as is
+    (OPL Manager's art is already in OPL's sizes), else resize to it."""
+    system, thumbs = SYSTEMS[t.system]
+    cache = CACHE / f"art-{t.system}"
+    name = re.sub(r'[&*/:`<>?\\|"]', "_", t.stem)  # how libretro-thumbnails names files
+
+    def oplm(kind):
+        return lambda: cached(OPLM_URL.format(system=system, id=t.gid, kind=kind), cache / f"{t.gid}_{kind}.png")
+
+    def thumb(folder):
+        return lambda: cached(THUMB_URL.format(system=thumbs, kind=folder, name=urllib.parse.quote(name)),
+                              cache / folder / f"{name}.png")
+
+    out = {"COV": [(lambda s=s: cover(t.system, s), COVER_SIZE) for s in t.serials] + ([(oplm("COV"), None)] if t.gid else [])}
+    for suffix, (kind, folders, size) in ART.items():
+        out[suffix] = ([(oplm(kind), None)] if t.gid else []) + [(thumb(f), size) for f in folders]
+    return out
+
+
+def to_png(pairs, size=COVER_SIZE):
+    """Resize (source, dest) pairs to size PNGs: Pillow, else ImageMagick, else Windows' System.Drawing."""
+    w, h = size
     try:
         from PIL import Image
     except ImportError:
@@ -619,7 +715,7 @@ def to_png(pairs):
     if Image:
         for src, dest in pairs:
             with Image.open(src) as im:
-                im.convert("RGB").resize(COVER_SIZE, Image.LANCZOS).save(dest)
+                im.convert("RGB").resize(size, Image.LANCZOS).save(dest)
     elif shutil.which("magick"):  # never bare "convert": on Windows that's the FAT-to-NTFS tool
         for src, dest in pairs:
             subprocess.run(["magick", str(src), "-resize", f"{w}x{h}!", str(dest)], check=True)
@@ -637,50 +733,372 @@ def to_png(pairs):
             subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", ps], check=True,
                            env={**os.environ, "COVERS": str(job)})
     else:
-        die("covers need resizing: pip install pillow, or install ImageMagick")
+        die("art needs resizing: pip install pillow, or install ImageMagick")
+
+
+def cfg_keys(path):
+    if not path.is_file():
+        return set()
+    return {line.partition("=")[0].strip() for line in path.read_text(encoding="utf-8", errors="replace").splitlines()}
+
+
+def cfg_update(path, values):
+    """Add the keys a per-game CFG lacks. What RiptOPL or the player already set stays. True when it wrote."""
+    lines = path.read_text(encoding="utf-8", errors="replace").splitlines() if path.is_file() else []
+    have = cfg_keys(path)
+    new = [f"{k}={v}" for k, v in values.items() if k not in have]
+    if not new:
+        return False
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(path.name + ".part")
+    tmp.write_text("\n".join(lines + new) + "\n", encoding="utf-8", newline="\n")
+    tmp.replace(path)
+    return True
+
+
+def parse_info(text):
+    """Info page keys from an OPL CFG: one line each, attribute images only in their "players/2" form."""
+    info = {}
+    for line in text.splitlines():
+        key, sep, value = line.partition("=")
+        key, value = key.strip(), " ".join(value.split())
+        if sep and key in INFO_KEYS and value and key not in info and (
+                key in ("Title", "Description", "Developer", "Genre", "Release") or ICON_VALUE.fullmatch(value)):
+            info[key] = value
+    return info
+
+
+def game_info(t):
+    """Info page text: CosmicScale's OPL-CFG-Database first, gaps from VTSTech's (PS2), Vmode from the region tag."""
+    info = {}
+    for n, url in enumerate(INFO_URL[t.system] if t.gid else ()):
+        path = cached(url.format(t.gid), CACHE / f"info{n}-{t.system}" / f"{t.gid}.cfg")
+        if path:
+            info = {**parse_info(path.read_text(encoding="utf-8", errors="replace")), **info}
+    if t.system == "psx" and "Title" in info:  # one Ember folder holds every disc
+        info["Title"] = DISC.sub("", info["Title"]).strip()
+    region = REGION.search(t.stem)
+    if region:
+        info["Vmode"] = "vmode/pal" if PAL.search(region.group(0)) else "vmode/ntsc"
+    return info
+
+
+def safe_info(t):
+    try:
+        return game_info(t)
+    except (urllib.error.URLError, OSError) as e:
+        print(f"failed: info for {t.name}: {e}")
+        return {}
 
 
 def cmd_art(conf, args):
-    wanted = []  # (ART dir, file name, system, serials to try)
-    games = ps2_games(conf)
-    if conf["NET_ROOT"] and Path(conf["NET_ROOT"]).is_dir():
-        root = Path(conf["NET_ROOT"])
-        wanted += [(root / "ART", f"{g.opl_id}_COV.png", "ps2", g.cover_serials) for g in games if g.opl_id]
-        if (root / "EMBER" / "games").is_dir():  # RiptOPL matches PS1 art to the Ember folder name
-            on_net = {p.name for p in (root / "EMBER" / "games").iterdir() if p.is_dir()}
-            wanted += [(root / "ART", f"{t}_COV.png", "psx", [s]) for t, (s, _) in ps1_sets(conf).items()
-                       if t in on_net and s]
-    usb = Path(conf["USB"]) if conf["USB"] else None
-    if usb and usb.is_dir():
-        on_usb = {p.stem for d in ("CD", "DVD") if (usb / d).is_dir() for p in (usb / d).iterdir()}
-        wanted += [(usb / "ART", f"{g.opl_id}_COV.png", "ps2", g.cover_serials)
-                   for g in games if g.opl_id and g.name in on_usb]
-        if (usb / "EMBER" / "games").is_dir():
-            on_usb = {p.name for p in (usb / "EMBER" / "games").iterdir() if p.is_dir()}
-            wanted += [(usb / "ART", f"{t}_COV.png", "psx", [s]) for t, (s, _) in ps1_sets(conf).items()
-                       if t in on_usb and s]
-    todo = [w for w in wanted if not (w[0] / w[1]).is_file()]
-    missing, pairs = 0, []
-    for art, name, system, serials in todo:
-        if not args.apply:
-            print(f"cover: {art.parent.name}/ART/{name}")
+    ts = titles(conf)
+    jobs = [(t.root / "ART" / f"{t.name}_{suffix}.png", srcs) for t in ts for suffix, srcs in art_sources(t).items()]
+    jobs = [j for j in jobs if not j[0].is_file()]
+    cfgs = [(t.root / "CFG" / f"{t.name}.cfg", t) for t in ts]
+    no_info = sum("Title" not in cfg_keys(p) for p, _ in cfgs)
+    kinds = {}
+    for dest, _ in jobs:
+        kind = dest.stem.rsplit("_", 1)[1]
+        kinds[kind] = kinds.get(kind, 0) + 1
+    if not args.apply:
+        print(f"art: {len(ts)} games, {len(jobs)} files to add ({', '.join(f'{k} {n}' for k, n in kinds.items()) or 'none'}), "
+              f"{no_info} CFGs without info (dry run)")
+        return
+
+    def get(job):
+        dest, srcs = job
+        for download, size in srcs:
+            try:
+                path = download()
+            except (urllib.error.URLError, OSError) as e:
+                return dest, None, None, str(e)
+            if path:
+                return dest, path, size, ""
+        return dest, None, None, ""
+
+    with ThreadPoolExecutor(8) as pool:
+        got = list(pool.map(get, jobs))
+        infos = list(pool.map(lambda c: (c[0], safe_info(c[1])), cfgs))
+    resize, missing, failed = {}, 0, 0
+    for dest, path, size, err in got:
+        if err or not path:
+            missing += not err
+            failed += bool(err)
+            print(f"{'failed' if err else 'no-art'}: {dest.parent.parent.name}/ART/{dest.name}{f' ({err})' if err else ''}")
             continue
-        try:
-            src = next(filter(None, (cover(system, s) for s in serials)), None)
-        except (urllib.error.URLError, OSError) as e:
-            print(f"failed: {name}: {e}")
-            continue
-        if not src:
-            missing += 1
-            print(f"no-cover: {name} ({', '.join(serials)} not in xlenore/{system}-covers)")
-            continue
-        art.mkdir(parents=True, exist_ok=True)
-        pairs.append((src, art / name))
-    if pairs:
-        to_png(pairs)
-        for _, dest in pairs:  # covers from older runs were the JPEGs RiptOPL ignores
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if size:
+            resize.setdefault(size, []).append((path, dest))
+        elif path.read_bytes()[:8] == PNG:
+            shutil.copyfile(path, dest)
+        else:
+            print(f"not-png: {path}")
+    for size, pairs in resize.items():
+        to_png(pairs, size)
+    for dest, _ in jobs:  # covers from older runs were the JPEGs RiptOPL ignores
+        if dest.stem.endswith("_COV") and dest.is_file():
             dest.with_suffix(".jpg").unlink(missing_ok=True)
-    print(f"art: {len(wanted)} covers wanted, {len(todo)} to add, {missing} not found{'' if args.apply else ' (dry run)'}")
+    wrote = sum(cfg_update(path, info) for path, info in infos if info)
+    print(f"art: {len(jobs) - missing - failed} of {len(jobs)} files added, {missing} not found, {failed} failed; "
+          f"info added to {wrote} CFGs, {sum(not i for _, i in infos)} games without info")
+
+
+# --- cheats ----------------------------------------------------------------------------------------------------
+
+def boot_elf(conf, t):
+    """The PS2 disc's boot ELF, read from the CHD."""
+    offset = 24 if chd_track(conf, t.src).startswith("MODE2") else 0
+
+    def read(lba, count):
+        return chd_sectors(conf, t.src, lba, count, offset)
+
+    lba, size = iso_file(read, t.name.encode())
+    return read(lba, -(-size // BLOCK))[:size]
+
+
+def elf_crc(elf):
+    """PCSX2's game CRC: every 32-bit word of the ELF XORed together."""
+    crc = 0
+    for (word,) in iter_unpack("<I", elf[:len(elf) // 4 * 4]):
+        crc ^= word
+    return f"{crc:08X}"
+
+
+def elf_word(elf, addr):
+    """The word the ELF loads at addr, or None when no segment of it covers addr."""
+    if elf[:4] != b"\x7fELF":
+        return None
+    try:
+        (phoff,), (size, count) = unpack_from("<I", elf, 28), unpack_from("<HH", elf, 42)
+        for i in range(count):
+            kind, off, vaddr, _, filesz = unpack_from("<5I", elf, phoff + i * size)
+            if kind == 1 and vaddr <= addr <= vaddr + filesz - 4:
+                return unpack_from("<I", elf, off + addr - vaddr)[0]
+    except StructError:  # a header that points past the file
+        return None
+    return None
+
+
+def good_hooks(elf, codes):
+    """(hook lines, verdict) of a master code. A 9-type hook names an instruction (a jal) the cheat engine patches:
+    True keeps the hooks this ELF really has, None keeps them all when none falls inside it (a packed or overlay
+    executable: can't tell), False when they are for another version of the game."""
+    hooks = [c for c in codes if c[0] == "9"]
+    words = [elf_word(elf, int(c[:8], 16) & 0x0FFFFFFF) for c in hooks]
+    ok = [c for c, w in zip(hooks, words) if w == int(c[9:], 16)]
+    if ok:
+        return ok, True
+    return (hooks, None) if hooks and all(w is None for w in words) else ([], False)
+
+
+def parse_cht(text):
+    """PS2RD cheat text -> [(name, [codes])]. As in RiptOPL, codes under a // comment belong to the cheat above,
+    and a name without codes (a section heading) gives way to the next one."""
+    cheats = []
+    for raw in text.replace("\r", "").split("\n"):
+        line = raw.strip().lstrip("﻿")
+        if not line or line.startswith(("//", "#", '"')):
+            continue
+        m = CODE.fullmatch(line)
+        if m:
+            if cheats:
+                cheats[-1][1].append(f"{m.group(1).upper()} {m.group(2).upper()}")
+        else:
+            if cheats and not cheats[-1][1]:
+                cheats.pop()
+            cheats.append((line, []))
+    return [(n, c) for n, c in cheats if c]
+
+
+def master_codes(cheats):
+    return [c for n, cs in cheats if MASTER.search(n) for c in cs]
+
+
+def load_cheat_db():
+    """CheatDevicePS2's database -> {title: [cheats of each version]}."""
+    path = CACHE / "CheatDatabase.txt"
+    if not path.is_file() or time.time() - path.stat().st_mtime > DAT_MAX_AGE:
+        try:
+            fetch(PS2_CHEAT_DB, path)
+        except (urllib.error.URLError, OSError) as e:
+            if not path.is_file():
+                die(f"can't download CheatDevicePS2's cheat database: {e!r}")
+    blocks, cur = {}, None
+    for line in path.read_text(encoding="utf-8", errors="replace").replace("\r", "").split("\n"):
+        if len(line.strip()) > 2 and line.startswith('"') and line.rstrip().endswith('"'):
+            cur = []
+            blocks.setdefault(line.strip().strip('"'), []).append(cur)
+        elif cur is not None:
+            cur.append(line)
+    return {title: [parse_cht("\n".join(b)) for b in versions] for title, versions in blocks.items()}
+
+
+def title_words(s):
+    s = "".join(c for c in unicodedata.normalize("NFKD", s) if not unicodedata.combining(c)).lower().replace("&", " and ")
+    return [w for w in (ROMAN.get(w, w) for w in re.findall(r"[a-z0-9]+", re.sub(r"\([^)]*\)", " ", s))) if w not in FILLER]
+
+
+def title_score(a, b):
+    if "".join(a) == "".join(b):  # "Soul Calibur II" is "Soulcalibur II"
+        return 1.0
+    return len(set(a) & set(b)) / max(len(set(a)), len(set(b)), 1)
+
+
+def db_cheats(db, index, title, elf):
+    """(database title, cheats, hooks) of the version whose own master code hooks this ELF, or None. The title only
+    narrows the search; the hook decides. An unverifiable hook is accepted only for an exact title."""
+    want = title_words(title)
+    for score, name in sorted(((title_score(want, words), name) for words, name in index), reverse=True):
+        if score < 0.5:
+            return None
+        for cheats in db[name]:
+            hooks, ok = good_hooks(elf, master_codes(cheats))
+            if ok or (ok is None and score == 1.0):
+                return name, cheats, hooks
+    return None
+
+
+def pnach_addresses(boot, crc):
+    """Every EE address PCSX2's patch file for this disc's CRC touches. A conditional (E-type) line names its address
+    in the value, which the pack's PS2RD form moves into the code (E0010001 005FBFB4 -> D05FBFB4 01000001)."""
+    serial = boot.replace("_", "-").replace(".", "")
+    path = cached(PNACH_URL.format(serial, crc), CACHE / "pnach" / f"{serial}_{crc}.pnach")
+    return pnach_parse(path.read_text(encoding="utf-8", errors="replace")) if path else set()
+
+
+def pnach_parse(text):
+    out = set()
+    for a, v in re.findall(r"^\s*patch\s*=\s*\d\s*,\s*EE\s*,\s*([0-9A-Fa-f]{8})\s*,\s*\w+\s*,\s*([0-9A-Fa-f]{1,16})\b",
+                           text, re.M | re.I):
+        out.add(int(a, 16) & 0x01FFFFFF)
+        if a[0] in "Ee":
+            out.add(int(v[-8:], 16) & 0x01FFFFFF)
+    return out
+
+
+def ps2_cheats(conf, t, pack, db, index):
+    """(.cht text, cheats to tick, note) for a PS2 game. Nothing goes in unchecked: the master code must hook this
+    disc's ELF, the 60 fps patch must be in PCSX2's patch file for this ELF's CRC, and gameplay cheats come from the
+    database version whose own master code hooks this ELF. Widescreen and no-interlacing codes stay out."""
+    try:
+        elf = boot_elf(conf, t)
+    except RuntimeError as e:
+        return None, [], f"no boot ELF ({e})"
+    crc = elf_crc(elf)
+    try:
+        packed = parse_cht(pack.extractfile(f"{t.name}.cht").read().decode("utf-8", "replace")) if pack else []
+    except KeyError:
+        packed = []
+    pack_hooks, pack_ok = good_hooks(elf, master_codes(packed))
+    hit = db_cheats(db, index, clean_title(t.stem, keep_disc=False, limit=999), elf)
+    hooks = pack_hooks if pack_ok else []
+    hooks += [h for h in (hit[2] if hit else []) if h not in hooks]
+    if not hooks and pack_ok is None:
+        hooks = pack_hooks  # the pack's own hook for an ELF that can't be checked
+    if not hooks:
+        return None, [], "no master code hooks this disc"
+    fps = [(n, cs) for n, cs in packed if n.startswith("PCSX2: ") and FPS.search(n)]
+    pnach = pnach_addresses(t.name, crc) if fps else set()
+    fps = [(n, cs) for n, cs in fps if pnach and all(int(c[:8], 16) & 0x01FFFFFF in pnach for c in cs)]
+    play = [(n, cs) for n, cs in (hit[1] if hit else []) if not MASTER.search(n) and not UNWANTED.search(n)
+            and not any(c[0] == "9" for c in cs)][:CHEATS_MAX - 2]
+    if not fps and not play:
+        return None, [], "no 60 fps patch or cheats for this disc"
+    lines = [f'"{clean_title(t.stem, limit=999)} /ID {t.name}"',
+             f"// ps2-opl cheats: hooks checked against the disc (CRC {crc}). 60 fps: the RiptOPL pack's PCSX2 patch, "
+             f"its addresses all in PCSX2's patch for this CRC. Cheats: CheatDevicePS2{f' ({hit[0]})' if hit else ''}.",
+             "", "Mastercode", *hooks[:HOOKS_MAX], ""]
+    for name, codes in fps[:1] + play:
+        lines += [name[:NAME_MAX], *codes, ""]
+    return "\n".join(lines), [fps[0][0]] if fps else [], f"{'60 fps + ' if fps else ''}{len(play)} cheats"
+
+
+def ps1_cheats(t):
+    """(Ember Cheats.txt text, note) from DuckStation's cheat database: classic GameShark codes, every cheat off.
+    Its 60 fps patches need DuckStation's CPU overclock and own code types, so none are taken."""
+    if not t.gid:
+        return None, "no disc serial"
+    serial = t.gid.replace("_", "-").replace(".", "")
+    path = cached(PS1_CHEAT_URL.format(serial), CACHE / "cheats-psx" / f"{serial}.cht")
+    if not path:
+        return None, "not in DuckStation's cheat database"
+    out = ember_cheats(path.read_text(encoding="utf-8", errors="replace"))
+    if not out:
+        return None, "no GameShark cheats Ember can run"
+    return "".join(f"[{n}]\n" + "\n".join(cs) + "\n\n" for n, cs in out), f"{len(out)} cheats"
+
+
+def ember_cheats(text):
+    """DuckStation cheat file -> [(name, codes)] Ember can take: plain GameShark codes applied every frame, no
+    choices to fill in, no widescreen."""
+    out = []
+    for block in re.split(r"^\[", text, flags=re.M)[1:]:
+        head, _, body = block.partition("\n")
+        head = head.rstrip().rsplit("]", 1)[0]
+        meta, codes, ok = {}, [], True
+        for line in body.splitlines():
+            line = re.sub(r"(?<!\\)[;#].*", "", line).strip()
+            if not line:
+                continue
+            if "=" in line:
+                key, _, value = line.partition("=")
+                meta[key.strip()] = value.strip()
+            elif m := PS1_CODE.fullmatch(line):
+                codes.append(f"{m.group(1).upper()} {m.group(2).upper()}")
+            else:
+                ok = False  # a code type Ember may not have, or a placeholder for a choice
+        name = re.sub(r"[\[\]]", "", " - ".join(p.strip() for p in head.split("\\"))).lstrip("*").strip()
+        if (ok and codes and name and meta.get("Type", "Gameshark") == "Gameshark" and meta.get("Activation") != "Manual"
+                and meta.get("Ignore") != "true" and not any(k.startswith("Option") for k in meta)
+                and not UNWANTED.search(name)):
+            out.append((name[:48], codes))
+    return out[:EMBER_CHEATS_MAX]
+
+
+def cheat_file(t):
+    return t.root / "CHT" / f"{t.name}.cht" if t.system == "ps2" else t.root / "EMBER" / "games" / t.name / "Cheats.txt"
+
+
+def cmd_cheats(conf, args):
+    ts = titles(conf)
+    todo = [t for t in ts if not cheat_file(t).is_file()]
+    if not args.apply:
+        print(f"cheats: {len(ts)} games, {sum(t.system == 'ps2' for t in todo)} PS2 .cht and "
+              f"{sum(t.system == 'psx' for t in todo)} PS1 Cheats.txt to write (dry run)")
+        return
+    tars = [p for p in (Path(conf["NET_ROOT"] or "."), Path(conf["USB"] or ".")) if (p / "CHT" / "cht.tar").is_file()]
+    pack = tarfile.open(tars[0] / "CHT" / "cht.tar") if tars else None
+    if not pack:
+        print("no-pack: copy CHT/cht.tar from the RiptOPL kit to NET_ROOT for the 60 fps patches")
+    db = load_cheat_db() if any(t.system == "ps2" for t in todo) else {}
+    index = [(title_words(name), name) for name in db]
+    made, wrote, ticked = {}, 0, 0
+    for t in todo:
+        key = (t.system, t.name)
+        if key not in made and t.system == "ps2":
+            made[key] = ps2_cheats(conf, t, pack, db, index)
+        elif key not in made:
+            text, note = ps1_cheats(t)
+            made[key] = text, [], note
+        text, picks, note = made[key]
+        if not text:
+            print(f"no-cheats: {t.name} ({note})", flush=True)
+            continue
+        dest = cheat_file(t)
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_text(text, encoding="utf-8", newline="\n")
+        wrote += 1
+        cfg = t.root / "CFG" / f"{t.name}.cfg"
+        if t.system == "ps2" and not cfg_keys(cfg) & {"$CheatsSource", "$EnableCheat"}:
+            # Cheats on for this game, Select mode: the picker opens at launch with these ticked
+            ticked += bool(picks)
+            cfg_update(cfg, {"$CheatsSource": "1", "$EnableCheat": "1", "$CheatMode": "1",
+                             **{f"$CheatSel{i:03d}": n for i, n in enumerate(picks)}})
+        print(f"cheats: {t.name}: {note}", flush=True)
+    if pack:
+        pack.close()
+    print(f"cheats: {wrote} files written, 60 fps ticked in {ticked}, {len(ts) - len(todo)} already there")
 
 
 # --- overview --------------------------------------------------------------------------------------------------
@@ -714,6 +1132,10 @@ def cmd_status(conf, args):
               f"{sum((root / 'ART' / f'{t}_COV.png').is_file() for t in sets)}/{len(sets)} covers")
         print(f"net-art: {sum((root / 'ART' / f'{g.opl_id}_COV.png').is_file() for g in games if g.opl_id)}"
               f"/{len(games)} covers")
+        ts = [t for t in titles(conf) if t.root == root]
+        print(f"net-info: {sum(all((root / 'ART' / f'{t.name}_{s}.png').is_file() for s in ('BG', 'SCR', 'SCR2')) for t in ts)}"
+              f"/{len(ts)} with background + screenshots, {sum('Title' in cfg_keys(root / 'CFG' / f'{t.name}.cfg') for t in ts)}"
+              f"/{len(ts)} with info text, {sum(cheat_file(t).is_file() for t in ts)} with cheats")
     usb = Path(conf["USB"]) if conf["USB"] else None
     if usb and usb.is_dir():
         chosen, problems = match_picks(games, read_picks())
@@ -733,7 +1155,7 @@ def main():
     sub = ap.add_subparsers(dest="cmd", required=True)
     sub.add_parser("status")
     sub.add_parser("list").add_argument("--json", action="store_true")
-    for name in ("net", "art"):
+    for name in ("net", "art", "cheats"):
         sub.add_parser(name).add_argument("--apply", action="store_true")
     u = sub.add_parser("usb")
     u.add_argument("--apply", action="store_true")
@@ -741,7 +1163,8 @@ def main():
     u.add_argument("--limit", type=int, default=0)
     args = ap.parse_args()
     conf = load_conf()
-    {"status": cmd_status, "list": cmd_list, "net": cmd_net, "usb": cmd_usb, "art": cmd_art}[args.cmd](conf, args)
+    {"status": cmd_status, "list": cmd_list, "net": cmd_net, "usb": cmd_usb, "art": cmd_art,
+     "cheats": cmd_cheats}[args.cmd](conf, args)
 
 
 if __name__ == "__main__":

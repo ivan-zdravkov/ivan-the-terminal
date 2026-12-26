@@ -65,7 +65,7 @@ flowchart LR
 | [career](plugins/career) | [`job-digest`](plugins/career/skills/job-digest) | headless daily run: ranked digest by email, reply drafts, LinkedIn noise archived; sends nothing else | ✅ |
 | [retro](plugins/retro) | [`rom-library`](plugins/retro/skills/rom-library) | audit the ROM library: CHD/RVZ, playlists, 50 Hz, duplicates | ✅ |
 |  | [`rom-sync`](plugins/retro/skills/rom-sync) | mirror systems to a device over adb or to an SD card | ✅ |
-|  | [`ps2-opl`](plugins/retro/skills/ps2-opl) | a real PS2 with RiptOPL: the whole PS2 + PS1 CHD library over the network with no extra space, favourites as ZSO on the USB, covers, FreeMcBoot autoboot, CRT flicker fixes | ✅ |
+|  | [`ps2-opl`](plugins/retro/skills/ps2-opl) | a real PS2 with RiptOPL: the whole PS2 + PS1 CHD library over the network with no extra space, favourites as ZSO on the USB, covers + info page (screenshots, backgrounds, descriptions), cheats checked against each disc with 60 fps patches, FreeMcBoot autoboot, CRT flicker fixes | ✅ |
 |  | [`wii-media`](plugins/retro/skills/wii-media/README.md) | series and films for WiiMC on a 4:3 CRT: what plays as-is, the rest encoded to one smooth recipe (14:9 crop of 16:9, H.264 High@3.0, ≤ 30 fps, stereo AAC), S01E01 names, torrent hole check | ✅ |
 |  | [`add-game`](plugins/retro/skills/add-game/README.md) | a game's launcher → Steam non-Steam game + Apollo/Sunshine app, both with SteamGridDB art; streams on its own virtual display | ✅ |
 |  | [`emulators`](plugins/retro/skills/emulators/README.md) | Xbox 360 / PS3 / Switch emulators (Xenia Canary, RPCS3, Eden) wired to one emulation folder: saves stay there, keys + firmware, 1440p, 60 fps patches and mods, games into Steam + Apollo | ✅ |
