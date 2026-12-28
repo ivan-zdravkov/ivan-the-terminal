@@ -31,10 +31,17 @@ the model first. The report lists talents the model doesn't cover.
 ## 3. Simulate
 - `itt run wow-sim compare` runs every archetype in `scripts/rogue_builds.py` plus the profile's own build links.
   It ranks them over every legal weapon pair, keeps the best two pairs, then tries every macro variant on them.
-  The poison- and bleed-immune checks run last. Takes about 10 s.
-- `itt run wow-sim build <link> [--mh X --oh Y]` runs one build through every macro variant.
+  The poison- and bleed-immune checks run last. Takes about 20 s per scenario.
+- `--kinds open,elite,dungeon` picks the scenarios (default `open,dungeon`) and `--hp N` sets the open-world or
+  elite mob's health. Ask for the health of the mobs Ivan actually fights.
+- `itt run wow-sim build <link> [--mh X --oh Y] [--kinds ...] [--hp N]` runs one build through every macro variant.
+  Use it to compare off-hands: `compare` picks pairs on a cheap first pass.
+- `ambush_swap` in the profile names a dagger kept in the bag. Ambush macros swap it in for the opener and back
+  (`/equipslot`), as long as it isn't one of the equipped pair.
 - Assumptions to state in the answer:
   - open world: 3,500 HP mob of your level, in front of you, stealth opener allowed, chain pulling
+  - elite: 11,000 HP same-level elite, in front of you, stealth opener, Blade Flurry and Adrenaline Rush at every
+    pull. That flatters Adrenaline Rush builds; check them with cooldowns off before recommending one.
   - dungeon: boss 3 levels higher, you behind it, 90 s fight, cooldowns used at the pull
   - "Hits taken" is the survivability measure.
   - Proc rates and coefficients that Wowhead doesn't publish are listed in `references/model.md`. Rerun with

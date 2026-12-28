@@ -17,6 +17,8 @@ INSTANT = [(20, 19, 25), (28, 30, 38), (36, 44, 56), (44, 67, 85), (52, 92, 120)
 DEADLY = [(30, 36), (38, 52), (46, 80), (54, 108), (60, 136)]
 STONES = {"dense": 8, "solid": 6, "heavy": 4, "none": 0}
 ENCHANT_PPM = {"fiery": (6.0, 40)}          # assumed: classic Fiery Weapon, ~6 procs/min, 40 fire damage
+CRUSADER = (1.0, 100, 15.0)                   # classic: 1 proc/min, +100 Strength (= AP for rogues) for 15 s
+PREMED_CD = 120.0                             # Forever tooltip: 2 min cooldown
 ITEM_PROCS = {"thrash blade": 0.04}           # assumed chance per landed hit for one extra attack
 RUPTURE_AP = [0.04, 0.10, 0.18, 0.21, 0.24]   # assumed TBC coefficients; tooltip says only "increased by AP"
 EVIS_AP = 0.03                                # assumed per combo point
@@ -29,9 +31,10 @@ MODELLED = {
     "Precision", "Riposte", "Composure", "Flawless Execution", "Weapon Expertise", "Aggression",
     "Dual Wield Specialization", "Blade Flurry", "Hack and Slash", "Flash of Steel", "Adrenaline Rush", "Setup",
     "Opportunity", "Dirty Deeds", "Improved Ambush", "Initiative", "Serrated Blades", "Ghostly Strike",
-    "Hemorrhage", "Boot Knife", "Death Mark",
+    "Hemorrhage", "Boot Knife", "Death Mark", "Premeditation",
 }
 FINISHERS = {"Eviscerate", "Slice and Dice", "Expose Armor", "Rupture", "Death Mark", "Kidney Shot"}
+OFF_GCD = {"Premeditation"}
 
 
 def _num(pattern, text, default, cast=float):
@@ -109,25 +112,34 @@ class Weapon:
         assume = assume or {}
         self.name = w["name"]
         self.lo, self.hi, self.speed, self.type = w["min"], w["max"], w["speed"], w.get("type", "sword")
-        self.agi, self.ap = w.get("agility", 0), w.get("attack_power", 0)
+        self.agi, self.ap = w.get("agility", 0), w.get("attack_power", 0) + w.get("strength", 0)
         self.stone = STONES.get(stone, 0)
         ppm, dmg = ENCHANT_PPM.get((enchant or "").lower(), (0, 0))
         ppm = assume.get(f"{(enchant or '').lower()}_ppm", ppm)
         self.fiery = (ppm * self.speed / 60, dmg)
+        crus = (enchant or "").lower() == "crusader"
+        self.crusader = assume.get("crusader_ppm", CRUSADER[0]) * self.speed / 60 if crus else 0.0
         self.extra = assume.get(f"{self.name.lower()} proc", ITEM_PROCS.get(self.name.lower(), 0.0))
 
     def roll(self, rng, ap):
         return rng.uniform(self.lo, self.hi) + self.stone + ap / 14 * self.speed
 
 
-def scenario(kind, level):
+def scenario(kind, level, hp=None):
     """Open world: same-level mob in front of you, 3500 HP, stealth opener allowed, chain pulling.
-    Dungeon: boss +3 levels, behind it, long fight, cooldowns at the pull."""
+    Elite: same-level elite, 11000 HP, stealth opener, Blade Flurry/Adrenaline Rush at the pull.
+    Dungeon: boss +3 levels, behind it, long fight, cooldowns at the pull.
+    premed: chance that Premeditation's cooldown is ready at the pull (rough fight + downtime over 2 min)."""
     if kind == "open":
-        return dict(kind=kind, mob_level=level, hp=3500, behind=False, stealth=True, chain=True, duration=None,
-                    mob_swing=2.0, cooldowns=False)
+        hp = hp or 3500
+        return dict(kind=kind, mob_level=level, hp=hp, behind=False, stealth=True, chain=True, duration=None,
+                    mob_swing=2.0, cooldowns=False, premed=min(1.0, (hp / 400 + 15) / PREMED_CD))
+    if kind == "elite":
+        hp = hp or 11000
+        return dict(kind=kind, mob_level=level, hp=hp, behind=False, stealth=True, chain=False, duration=None,
+                    mob_swing=2.0, cooldowns=True, premed=min(1.0, (hp / 350 + 30) / PREMED_CD))
     return dict(kind=kind, mob_level=level + 3, hp=None, behind=True, stealth=False, chain=False, duration=90.0,
-                mob_swing=2.0, cooldowns=True)
+                mob_swing=2.0, cooldowns=True, premed=0.0)
 
 
 def hit_table(player_level, mob_level, hit_bonus, expertise):
@@ -140,14 +152,16 @@ def hit_table(player_level, mob_level, hit_bonus, expertise):
 
 
 class Sim:
-    def __init__(self, profile, ranks, mh, oh, macro, scen, abilities, poisons=True, bleeds=True, seed=1):
+    def __init__(self, profile, ranks, mh, oh, macro, scen, abilities, poisons=True, bleeds=True, seed=1,
+                 opener_mh=None):
         self.p, self.r, self.mh, self.oh, self.m, self.s, self.a = profile, ranks, mh, oh, macro, scen, abilities
+        self.main_mh, self.opener_mh = mh, opener_mh   # opener_mh: dagger swapped in for Ambush, then back
         self.poisons_ok, self.bleeds_ok = poisons, bleeds
         self.rng = random.Random(seed)
         R = lambda n: ranks.get(n, 0)  # noqa: E731
         self.R = R
         lvl = profile["level"]
-        self.ap = profile["base_ap"] + mh.agi + oh.agi + mh.ap + oh.ap
+        self.ap = self.ap0 = profile["base_ap"] + mh.agi + oh.agi + mh.ap + oh.ap
         agi_per_crit = 29 * lvl / 60
         self.crit = (profile["base_crit"] + (mh.agi + oh.agi) / agi_per_crit + R("Malice")) / 100
         self.ht = hit_table(lvl, scen["mob_level"], profile.get("hit", 0) + R("Precision"), R("Weapon Expertise"))
@@ -191,6 +205,8 @@ class Sim:
 
     def on_hit(self, w, hand, extra_ok=True):
         self.poison(hand)
+        if w.crusader and self.rng.random() < w.crusader:
+            self.crus[hand] = self.t + CRUSADER[2]
         chance, dmg = w.fiery
         if chance and self.rng.random() < chance:
             self.deal(dmg, "spell")
@@ -259,6 +275,8 @@ class Sim:
                          "Riposte": "Riposte", "Death Mark": "Death Mark"}
         if name in talent_needed and not R(talent_needed[name]):
             return False
+        if name == "Premeditation":
+            return bool(R("Premeditation")) and self.stealthed and t >= self.cd.get(name, 0)
         if name == "Shank" and (not self.a.has_shank or t < self.cd.get("Shank", 0) or not self.in_combat):
             return False
         if name in ("Ghostly Strike", "Riposte", "Death Mark") and t < self.cd.get(name, 0):
@@ -286,6 +304,10 @@ class Sim:
     def cast(self, name):
         """Assumes usable(). Spends energy, triggers GCD, applies the effect."""
         a, R, mh, oh, t = self.a, self.R, self.mh, self.oh, self.t
+        if name == "Premeditation":   # off the global cooldown, keeps stealth
+            self.cd[name] = t + PREMED_CD
+            self.add_cp(2)
+            return
         self.energy -= self.cost_of(name)
         if name not in FINISHERS:
             self.poised = False
@@ -308,6 +330,9 @@ class Sim:
                         bonus_crit=0.15 * R("Improved Ambush"), mult=1 + 0.04 * R("Opportunity"))
             if self.rng.random() < R("Initiative") / 3:
                 self.add_cp(1)
+            if self.mh is not self.main_mh:   # swap the main-hand weapon back: resets the swing timer
+                self.mh = self.main_mh
+                self.swapped = True
         elif name == "Ghostly Strike":
             pct = 1.8 if mh.type == "dagger" else 1.25
             self.strike(mh.roll(self.rng, self.ap) * pct, mh, "mh")
@@ -394,6 +419,8 @@ class Sim:
             if kind == "cast":
                 if self.usable(line[1]):
                     self.cast(line[1])
+                    if line[1] in OFF_GCD:
+                        continue
                     return True
             elif kind == "seq":
                 seq = line[1]
@@ -424,7 +451,7 @@ class Sim:
                 continue
             return name
         # kill shot: open world, Eviscerate that would finish the mob
-        if self.s["kind"] == "open" and self.cp >= 2 and self.hp is not None:
+        if self.cp >= 2 and self.hp is not None:
             exp = (self.a.ev_lo + self.a.ev_hi) / 2 + self.a.ev_per * self.cp + EVIS_AP * self.ap * self.cp
             exp *= (1 + 0.1 * self.R("Aggression")) * (1 + 0.2 / 3 * self.R("Coup de Grace")) * self.armor_mult()
             if exp >= self.hp - self.dmg:
@@ -437,6 +464,10 @@ class Sim:
         self.t, self.dmg, self.energy, self.cp, self.gcd = 0.0, 0.0, float(self.maxe), 0, 0.0
         self.hp = s["hp"]
         self.cd, self.seq_i, self.poised, self.boot_knife = {}, 0, True, False
+        if self.rng.random() >= s.get("premed", 0):
+            self.cd["Premeditation"] = float("inf")
+        self.mh, self.swapped = (self.opener_mh or self.main_mh), False
+        self.crus, self.ap = {"mh": -1, "oh": -1}, self.ap0
         self.stealthed = self.stealthed_at_start = bool(s["stealth"])
         self.in_combat = not self.stealthed
         self.remorseless = bool(s["chain"]) and R("Remorseless Attacks") > 0
@@ -460,6 +491,11 @@ class Sim:
                         ar_until = t + 15
                     if R("Blade Flurry"):
                         bf_until = t + 15
+            if self.swapped:
+                self.swapped = False
+                if nmh is not None:
+                    nmh = t + self.mh.speed
+            self.ap = self.ap0 + sum(CRUSADER[1] for u in self.crus.values() if t < u)
             if nmh is not None:
                 haste = (1 + self.a.snd_haste if t < self.snd_until else 1) * (1.2 if t < bf_until else 1)
                 if t >= nmh:
@@ -514,8 +550,8 @@ class Sim:
         return dur, self.dmg / dur, hits_taken
 
 
-def run(profile, ranks, mh, oh, macro, scen, abilities, n=300, poisons=True, bleeds=True, seed=7):
-    sim = Sim(profile, ranks, mh, oh, macro, scen, abilities, poisons, bleeds, seed)
+def run(profile, ranks, mh, oh, macro, scen, abilities, n=300, poisons=True, bleeds=True, seed=7, opener_mh=None):
+    sim = Sim(profile, ranks, mh, oh, macro, scen, abilities, poisons, bleeds, seed, opener_mh)
     res = [sim.fight() for _ in range(n)]
     ttk = [r[0] for r in res]
     return dict(ttk=statistics.mean(ttk), ttk_sd=statistics.pstdev(ttk), dps=statistics.mean(r[1] for r in res),
@@ -526,17 +562,29 @@ def unmodelled(ranks):
     return sorted(n for n, r in ranks.items() if r and n not in MODELLED)
 
 
-def macro_text(macro, fight_len=12):
-    """Single-button macro text for a macro spec (castsequence padded with the fallback builder)."""
+STEALTH_ONLY = {"Ambush", "Garrote", "Cheap Shot", "Premeditation"}
+
+
+def macro_text(macro, fight_len=12, swap=None):
+    """Single-button macro text for a macro spec. A lone stealth opener becomes `/cast [stealth] X` plus
+    `/stopmacro [stealth]`; other sequences become a castsequence padded with the fallback builder.
+    swap=(dagger, main hand) adds the /equipslot lines that put the dagger in for Ambush and back after it."""
     lines = ["#showtooltip"]
+    if swap:
+        lines += [f"/equipslot [stealth] 16 {swap[0]}", f"/equipslot [nostealth] 16 {swap[1]}"]
     fallback = next((ln[1] for ln in reversed(macro["lines"]) if ln[0] == "cast"), None)
+    stealth_seq = any(x[0] == "seq" and len(x[1]) == 1 and x[1][0] in STEALTH_ONLY for x in macro["lines"])
     for ln in macro["lines"]:
         if ln[0] == "cast" and ln[1] == "Shank":
             lines.append("/cast [combat] Shank")
-        elif ln[0] == "cast" and ln[1] == fallback and any(x[0] == "seq" for x in macro["lines"]):
+        elif ln[0] == "cast" and ln[1] == fallback and any(x[0] == "seq" for x in macro["lines"]) and not stealth_seq:
             continue
+        elif ln[0] == "cast" and ln[1] in STEALTH_ONLY:
+            lines.append(f"/cast [stealth] {ln[1]}")
         elif ln[0] == "cast":
             lines.append(f"/cast {ln[1]}")
+        elif stealth_seq:
+            lines += [f"/cast [stealth] {ln[1][0]}", "/stopmacro [stealth]"]
         else:
             seq = list(ln[1]) + ([fallback] * max(0, fight_len - len(ln[1])) if fallback else [])
             lines.append(f"/castsequence reset=target {', '.join(seq)}")

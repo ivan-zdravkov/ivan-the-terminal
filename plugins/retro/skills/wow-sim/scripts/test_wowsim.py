@@ -124,11 +124,42 @@ class Sim(unittest.TestCase):
         self.assertGreater(rogue.run(*args, poisons=False, **kw)["ttk"], rogue.run(*args, **kw)["ttk"])
 
     def test_macro_text_pads_castsequence(self):
-        m = {"lines": [("cast", "Shank"), ("cast", "Riposte"), ("seq", ["Ambush"]), ("cast", "Hemorrhage")]}
+        m = {"lines": [("cast", "Shank"), ("seq", ["Ghostly Strike", "Garrote"]), ("cast", "Hemorrhage")]}
         text = rogue.macro_text(m, fight_len=4)
         self.assertIn("/cast [combat] Shank", text)
-        self.assertIn("/castsequence reset=target Ambush, Hemorrhage, Hemorrhage, Hemorrhage", text)
+        self.assertIn("/castsequence reset=target Ghostly Strike, Garrote, Hemorrhage, Hemorrhage", text)
         self.assertNotIn("/cast Hemorrhage", text)
+
+    def test_macro_text_stealth_opener_and_swap(self):
+        m = {"lines": [("cast", "Shank"), ("cast", "Premeditation"), ("seq", ["Ambush"]), ("cast", "Hemorrhage")]}
+        text = rogue.macro_text(m, swap=("Test Dagger", "Test Mace"))
+        self.assertEqual(text.splitlines()[1:], [
+            "/equipslot [stealth] 16 Test Dagger", "/equipslot [nostealth] 16 Test Mace", "/cast [combat] Shank",
+            "/cast [stealth] Premeditation", "/cast [stealth] Ambush", "/stopmacro [stealth]", "/cast Hemorrhage"])
+
+    def test_ambush_swap_and_premeditation(self):
+        mace = {"name": "Test Mace", "min": 80, "max": 150, "speed": 2.8, "type": "mace"}
+        m = rogue_builds.macros("ambush-hemo", {"Premeditation": 1, "Hemorrhage": 1}, "open")["Ambush opener"]
+        self.assertTrue(m["swap"])
+        W = lambda w: rogue.Weapon(w, "dense", None)  # noqa: E731
+        s = rogue.Sim(PROFILE, {"Premeditation": 1, "Hemorrhage": 1}, W(mace), W(SWORD), m,
+                      dict(rogue.scenario("open", 52), premed=1.0), self.abil, seed=1, opener_mh=W(DAGGER))
+        s.fight()
+        self.assertEqual(s.mh.name, "Test Mace")   # swapped back after Ambush
+        no_dagger = rogue.Sim(PROFILE, {"Hemorrhage": 1}, W(mace), W(SWORD), m, rogue.scenario("open", 52),
+                              self.abil, seed=1)
+        self.assertGreater(no_dagger.fight()[0], 0)   # without the swap Ambush never fires, the builder still does
+
+    def test_crusader_raises_dps(self):
+        args = (PROFILE, {}, rogue.Weapon(SWORD, "dense", "crusader"), rogue.Weapon(SWORD, "dense", "crusader"),
+                rogue_builds.macros("combat-ss", {}, "open")["spam"], rogue.scenario("dungeon", 52), self.abil)
+        plain = (PROFILE, {}, rogue.Weapon(SWORD, "dense", None), rogue.Weapon(SWORD, "dense", None)) + args[4:]
+        self.assertGreater(rogue.run(*args, n=60)["dps"], rogue.run(*plain, n=60)["dps"])   # ~+2.5%; n=8 is noise
+
+    def test_elite_scenario_hp(self):
+        self.assertEqual(rogue.scenario("elite", 60)["hp"], 11000)
+        self.assertEqual(rogue.scenario("open", 60, 5000)["hp"], 5000)
+        self.assertIn("Ambush opener, Rupture kept up", rogue_builds.macros("hemo-combat", {"Hemorrhage": 1}, "elite"))
 
 
 if __name__ == "__main__":

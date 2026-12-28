@@ -10,6 +10,10 @@ is an assumption, either because Wowhead doesn't publish it or because Classic d
 | What | Assumed | Override in profile `assume` |
 |---|---|---|
 | Fiery Weapon | 6 procs/min, 40 fire damage | `"fiery_ppm": 6` |
+| Crusader | Classic: 1 proc/min per weapon, +100 Strength (+100 AP for a rogue) for 15 s; two weapons stack | `"crusader_ppm": 1` |
+| Weapon Strength | 1 AP per point, like Agility | |
+| Premeditation | off the global cooldown, needs stealth, 2 min cooldown (tooltip). Ready at a pull with chance (fight + downtime) / 120 s: about 20% for 5,000 HP chain pulls, 50% for elites | `PREMED_CD`, `premed` in `scenario()` |
+| Ambush weapon swap | swapping costs no global cooldown in combat, only resets the main-hand swing timer | |
 | Thrash Blade extra attack | 4% per landed hit (0% and 2% barely change the ranking) | `"thrash blade proc": 0.04` |
 | Eviscerate AP scaling | 3% AP per combo point | edit `EVIS_AP` |
 | Rupture AP scaling | TBC: 4/10/18/21/24% AP | edit `RUPTURE_AP` |
@@ -31,6 +35,11 @@ is an assumption, either because Wowhead doesn't publish it or because Classic d
   - stealth opener from behind (Ambush, Garrote, Cheap Shot)
   - chain pulling (Remorseless Attacks on the first builder), no long cooldowns
   - Eviscerate early when it would kill
+- **Elite** (`--kinds elite`):
+  - same-level 11,000 HP elite (`--hp`), rogue in front, stealth opener from behind
+  - Blade Flurry and Adrenaline Rush at every pull, which is optimistic for Adrenaline Rush builds when elites come
+    more often than its cooldown
+  - Slice and Dice, Rupture or Expose Armor kept up as well as plain Eviscerate
 - **Dungeon:**
   - boss 3 levels higher, rogue behind it, 90 s fight
   - Adrenaline Rush and Blade Flurry at the pull, no stealth opener
@@ -41,10 +50,12 @@ is an assumption, either because Wowhead doesn't publish it or because Classic d
   - no bleeds: no Garrote or Rupture damage
 
 ## Not modelled
-- Cold Blood, Preparation, Premeditation, Kidney Shot, Evasion and Sprint (cooldowns)
+- Cold Blood, Preparation, Kidney Shot, Evasion and Sprint (cooldowns)
+- Crusader buffs carried from one open-world kill into the next
 - Talents without damage effects (stealth, Sap, Kick)
 - Trinkets, group buffs, Windfury, crowd control, movement and multiple targets (Blade Flurry's cleave)
 
 ## Verify in game
-Shank's global cooldown, the Thrash Blade proc rate, Fiery Weapon's rate, and Mutilate rank 2's bonus. Correct the
+Shank's global cooldown, the Thrash Blade proc rate, Fiery Weapon's and Crusader's rates, Mutilate rank 2's bonus,
+and whether Premeditation and `/equipslot` fire on the same press as the opener. Correct the
 model when Ivan reports combat-log numbers.
