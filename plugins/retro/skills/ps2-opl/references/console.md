@@ -51,6 +51,8 @@ If the FMCB menu shows instead of RiptOPL, the save didn't happen or Auto's Path
 - Leave a game: hold **L1+L2+R1+R2**, then press **Start+Select**.
 - **System → General → IGR Path** = `mc0:/APP_RIPTOPL/RIPTOPL.ELF` makes a reset come back to the list.
 
+Only part of the library shows (say 15 games of 150): press **Select** on the ETH page to refresh, which fixed it on a real PS2. If it stays short, check the PC's tray for more than one PS2-Servers instance, quit them all, start it once and refresh again.
+
 ## 4. A game still flickers
 
 Highlight it, press **Triangle → Configure GSM**:
