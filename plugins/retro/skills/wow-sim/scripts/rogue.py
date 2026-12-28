@@ -430,6 +430,12 @@ class Sim:
                         self.cast(name)
                         self.seq_i += 1
                         return True
+            elif kind == "loop":   # repeating castsequence: waits on its current step, lines below still fire
+                name = line[1][self.loop_i % len(line[1])]
+                if self.usable(name):
+                    self.cast(name)
+                    self.loop_i += 1
+                    return True
         return False
 
     def manual_finisher(self):
@@ -463,7 +469,7 @@ class Sim:
         s, R = self.s, self.R
         self.t, self.dmg, self.energy, self.cp, self.gcd = 0.0, 0.0, float(self.maxe), 0, 0.0
         self.hp = s["hp"]
-        self.cd, self.seq_i, self.poised, self.boot_knife = {}, 0, True, False
+        self.cd, self.seq_i, self.loop_i, self.poised, self.boot_knife = {}, 0, 0, True, False
         if self.rng.random() >= s.get("premed", 0):
             self.cd["Premeditation"] = float("inf")
         self.mh, self.swapped = (self.opener_mh or self.main_mh), False
@@ -583,6 +589,8 @@ def macro_text(macro, fight_len=12, swap=None):
             lines.append(f"/cast [stealth] {ln[1]}")
         elif ln[0] == "cast":
             lines.append(f"/cast {ln[1]}")
+        elif ln[0] == "loop":
+            lines.append(f"/castsequence reset=target {', '.join(ln[1])}")
         elif stealth_seq:
             lines += [f"/cast [stealth] {ln[1][0]}", "/stopmacro [stealth]"]
         else:
