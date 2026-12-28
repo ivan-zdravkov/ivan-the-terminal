@@ -14,8 +14,10 @@
   "equipped": {"mh": "Example Dagger", "oh": "Example Sword"},
   "weapons": [
     {"name": "Example Dagger", "enchant": "fiery"},
-    {"name": "Example Sword", "enchant": "fiery"}
+    {"name": "Example Sword", "enchant": "crusader"},
+    {"name": "Example Bag Dagger", "enchant": "fiery"}
   ],
+  "ambush_swap": "Example Bag Dagger",
   "builds": {
     "hemo-combat:my current": "https://www.wowhead.com/forever/talent-calc/rogue/<hash><assassination>-<combat>-<subtlety>"
   },

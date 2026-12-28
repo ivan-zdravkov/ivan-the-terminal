@@ -3,8 +3,11 @@
 
   wowsim.py profile                      check the profile; print derived base AP/crit and weapon facts
   wowsim.py armory <url>                 read a Blizzard armory page: stats, gear, enchants, talents (JSON)
-  wowsim.py compare [--quick] [--json]   archetypes x weapon pairs x macros, open world and dungeon
-  wowsim.py build <link> [--mh X --oh Y] one build (e.g. the player's own link) through every macro variant
+  wowsim.py compare [--quick] [--json] [--kinds open,elite,dungeon] [--hp N]
+                                         archetypes x weapon pairs x macros (default kinds: open,dungeon;
+                                         --hp sets the open-world or elite mob's health)
+  wowsim.py build <link> [--mh X --oh Y] [--kinds ...] [--hp N]
+                                         one build (e.g. the player's own link) through every macro variant
 
 Prints problems first, then ranked tables. Stdlib only; uses every CPU core.
 """
@@ -25,6 +28,11 @@ import wowhead  # noqa: E402
 
 CONFIG = Path(os.environ.get("ITT_CONFIG") or Path.home() / ".config" / "ivan-the-terminal") / "wow-sim"
 PROFILE = CONFIG / "profile.json"
+HEAD = {
+    "open": "Open world: {hp} HP same-level mob, from the front, stealth opener, chain pulling",
+    "elite": "Elite: {hp} HP same-level elite, from the front, stealth opener, Blade Flurry/Adrenaline Rush at the pull",
+    "dungeon": "Dungeon boss: +3 levels, from behind, 90 s, cooldowns at the pull",
+}
 
 
 def load_profile():
@@ -42,7 +50,7 @@ def load_profile():
     p["_weapons"] = weapons
     eq = [weapons[n] for n in (p["equipped"]["mh"], p["equipped"]["oh"])]
     agi = sum(w.get("agility", 0) for w in eq)
-    p["base_ap"] = p["attack_power"] - agi - sum(w.get("attack_power", 0) for w in eq)
+    p["base_ap"] = p["attack_power"] - agi - sum(w.get("attack_power", 0) + w.get("strength", 0) for w in eq)
     talent_crit = p.get("talent_crit_on_sheet", 0)
     p["base_crit"] = p["crit"] - talent_crit - agi / (29 * p["level"] / 60)
     p["dodge"] = p.get("dodge", 8) - p.get("talent_dodge_on_sheet", 0)
@@ -60,10 +68,20 @@ def weapon_pairs(p, arch):
 def _job(args):
     p, ranks, mh, oh, macro, kind, n, poisons, bleeds = args
     abil = rogue.Abilities(p["level"])
-    scen = rogue.scenario(kind, p["level"])
+    scen = rogue.scenario(kind, p["level"], p.get("_hp"))
     stone = p.get("stone", "dense")
     W = lambda w: rogue.Weapon(w, stone, w.get("enchant"), p.get("assume"))  # noqa: E731
-    return rogue.run(p, ranks, W(mh), W(oh), macro, scen, abil, n=n, poisons=poisons, bleeds=bleeds)
+    names = swap_names(p, mh["name"], oh["name"], macro)
+    opener = W(p["_weapons"][names[0]]) if names else None
+    return rogue.run(p, ranks, W(mh), W(oh), macro, scen, abil, n=n, poisons=poisons, bleeds=bleeds, opener_mh=opener)
+
+
+def swap_names(p, mh, oh, macro):
+    """(dagger, main hand) for the macro's /equipslot lines, or None. The dagger must be in the bag, not equipped."""
+    swap = p.get("ambush_swap")
+    if macro.get("swap") and swap and swap not in (mh, oh) and p["_weapons"][mh].get("type") != "dagger":
+        return swap, mh
+    return None
 
 
 def pool_map(jobs):
@@ -73,10 +91,10 @@ def pool_map(jobs):
 
 
 def score(kind, r):
-    return r["ttk"] if kind == "open" else -r["dps"]
+    return r["ttk"] if kind != "dungeon" else -r["dps"]
 
 
-def compare(p, quick=False, only=None, as_json=False):
+def compare(p, quick=False, only=None, as_json=False, kinds=("open", "dungeon")):
     points = p.get("talent_points", p["level"] - 9)
     builds = {}
     for name, arch in rogue_builds.ARCHETYPES.items():
@@ -90,15 +108,16 @@ def compare(p, quick=False, only=None, as_json=False):
         arch = label.split(":")[0]
         if arch in rogue_builds.ARCHETYPES and not problems:
             builds[f"{label} (yours)"] = (arch, ranks, 0)
-    n_open, n_dun = (120, 12) if quick else (500, 40)
+    sizes = {"open": 500, "elite": 200, "dungeon": 40}
     results = {}
-    for kind, n in (("open", n_open), ("dungeon", n_dun)):
+    for kind in kinds:
+        n = sizes[kind] // (4 if quick else 1)
         # stage 1: every weapon pair with the plain spam macro
         jobs, keys = [], []
         for bname, (arch, ranks, _) in builds.items():
             spam = rogue_builds.macros(arch, ranks, kind)["spam"]
             for mh, oh in weapon_pairs(p, arch):
-                jobs.append((p, ranks, mh, oh, spam, kind, max(40, n // 3) if kind == "open" else max(6, n // 3),
+                jobs.append((p, ranks, mh, oh, spam, kind, max(6 if kind == "dungeon" else 30, n // 3),
                              True, True))
                 keys.append((bname, mh["name"], oh["name"]))
         stage1 = dict(zip(keys, pool_map(jobs)))
@@ -141,12 +160,12 @@ def report(builds, results, p):
         if um:
             print(f"  not modelled (no direct damage or a cooldown left unused): {', '.join(um)}")
     for kind, res in results.items():
-        print(f"\n## {'Open world: 3500 HP same-level mob, from the front, stealth opener, chain pulling' if kind == 'open' else 'Dungeon boss: +3 levels, from behind, 90 s, cooldowns at the pull'}")
+        print(f"\n## {HEAD[kind].format(hp=rogue.scenario(kind, p['level'], p.get('_hp'))['hp'])}")
         rows = sorted(res["best"].items(), key=lambda kv: score(kind, res["stage2"][kv[1]]))
         for bname, k in rows:
             r = res["stage2"][k]
             imm = res["immune"]
-            if kind == "open":
+            if kind != "dungeon":
                 main = f"{r['ttk']:5.2f} s ±{r['ttk_sd']:.1f}  {r['dps']:4.0f} dps  {r['hits']:4.1f} hits taken"
                 ip = f"no poisons {imm[(bname, 'no poisons')]['ttk']:5.2f} s, no bleeds {imm[(bname, 'no bleeds')]['ttk']:5.2f} s"
             else:
@@ -157,14 +176,15 @@ def report(builds, results, p):
         for bname, k in rows[:3]:
             vs = sorted(((m, v) for m, v in res["stage2"].items() if m[0] == bname and m[1:3] == k[1:3]),
                         key=lambda mv: score(kind, mv[1]))
-            txt = ", ".join(f"{m[3]} {v['ttk']:.2f}s" if kind == "open" else f"{m[3]} {v['dps']:.0f}" for m, v in vs)
+            txt = ", ".join(f"{m[3]} {v['ttk']:.2f}s" if kind != "dungeon" else f"{m[3]} {v['dps']:.0f}" for m, v in vs)
             print(f"    {bname}: {txt}")
         top = rows[0]
         arch, ranks, _ = builds[top[0]]
         macro = rogue_builds.macros(arch, ranks, kind)[top[1][3]]
-        print(f"  macro for {top[0]}:\n" + "\n".join("    " + ln for ln in rogue.macro_text(macro).splitlines()))
+        text = rogue.macro_text(macro, swap=swap_names(p, top[1][1], top[1][2], macro))
+        print(f"  macro for {top[0]} ({top[1][1]} / {top[1][2]}):\n" + "\n".join("    " + ln for ln in text.splitlines()))
         print(f"  by hand: {', '.join(f'{f[0]} at {f[1]}+ CP' + (' when ' + f[2] if len(f) > 2 else '') for f in macro['finish'])}"
-              + (", plus Eviscerate early when it would kill" if kind == "open" else ""))
+              + (", plus Eviscerate early when it would kill" if kind != "dungeon" else ""))
 
 
 def armory(url):
@@ -178,7 +198,10 @@ def armory(url):
     for g in c["stats"]["groups"]:
         for st in g["stats"]:
             v = st["value"]
-            out["stats"][st["slug"]] = v.get("value") if "value" in v else [v["min"]["value"], v["max"]["value"]]
+            if "min" in v:
+                out["stats"][st["slug"]] = [v["min"]["value"], v["max"]["value"]]
+            elif "value" in v:  # level 60 sheets list item level and leech with no value
+                out["stats"][st["slug"]] = v["value"]
     for slot, it in c["gear"].items():
         out["gear"][slot] = {"name": it["name"], "id": it["id"],
                              "enchants": [e["display_string"] for e in it.get("enchantments") or []],
@@ -196,6 +219,9 @@ def main(argv):
         armory(argv[1])
         return 0
     p = load_profile()
+    if "--hp" in argv:
+        p["_hp"] = int(argv[argv.index("--hp") + 1])
+    kinds = argv[argv.index("--kinds") + 1].split(",") if "--kinds" in argv else ["open", "dungeon"]
     if argv[0] == "profile":
         print(f"level {p['level']}, {p.get('talent_points')} talent points, base AP {p['base_ap']:.0f}, "
               f"base crit {p['base_crit']:.2f}%, dodge {p['dodge']:.1f}%, hit {p.get('hit', 0)}%")
@@ -205,7 +231,7 @@ def main(argv):
         return 0
     if argv[0] == "compare":
         only = argv[argv.index("--only") + 1].split(",") if "--only" in argv else None
-        compare(p, quick="--quick" in argv, only=only, as_json="--json" in argv)
+        compare(p, quick="--quick" in argv, only=only, as_json="--json" in argv, kinds=kinds)
         return 0
     if argv[0] == "build":
         _cls, parts = wowhead.parse_build(argv[1])
@@ -216,11 +242,11 @@ def main(argv):
             "mutilate" if ranks.get("Mutilate") else "hemo-combat" if ranks.get("Hemorrhage") else "combat-ss")
         mh = argv[argv.index("--mh") + 1] if "--mh" in argv else p["equipped"]["mh"]
         oh = argv[argv.index("--oh") + 1] if "--oh" in argv else p["equipped"]["oh"]
-        for kind in ("open", "dungeon"):
+        for kind in kinds:
             for mname, macro in rogue_builds.macros(arch, ranks, kind).items():
-                r = _job((p, ranks, p["_weapons"][mh], p["_weapons"][oh], macro, kind, 300 if kind == "open" else 30,
+                r = _job((p, ranks, p["_weapons"][mh], p["_weapons"][oh], macro, kind, 30 if kind == "dungeon" else 300,
                           True, True))
-                print(f"{kind:7s} {mname:18s} ttk {r['ttk']:6.2f}s dps {r['dps']:4.0f} hits {r['hits']:.1f}")
+                print(f"{kind:7s} {mname:34s} ttk {r['ttk']:6.2f}s dps {r['dps']:4.0f} hits {r['hits']:.1f}")
         return 0
     print(__doc__)
     return 2
