@@ -150,6 +150,16 @@ class Sim(unittest.TestCase):
                               self.abil, seed=1)
         self.assertGreater(no_dagger.fight()[0], 0)   # without the swap Ambush never fires, the builder still does
 
+    def test_loop_castsequence_repeats(self):
+        m = {"lines": [("loop", ["Sinister Strike", "Eviscerate"]), ("cast", "Sinister Strike")], "finish": []}
+        s = self.sim({}, macro=m, kind="dungeon")
+        casts = []
+        orig = s.cast
+        s.cast = lambda name: (casts.append(name), orig(name))[1]
+        s.fight()
+        self.assertGreater(casts.count("Eviscerate"), 5)   # loops instead of stopping after one pass
+        self.assertIn("/castsequence reset=target Sinister Strike, Eviscerate", rogue.macro_text(m))
+
     def test_crusader_raises_dps(self):
         args = (PROFILE, {}, rogue.Weapon(SWORD, "dense", "crusader"), rogue.Weapon(SWORD, "dense", "crusader"),
                 rogue_builds.macros("combat-ss", {}, "open")["spam"], rogue.scenario("dungeon", 52), self.abil)
