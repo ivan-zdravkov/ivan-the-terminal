@@ -539,8 +539,11 @@ def sdl_xinput_guid(vendor, product, version, subtype=1):
     return (struct.pack("<HHHHHHH", 3, 0, vendor, 0, product, 0, version) + bytes([0x78, subtype])).hex()
 
 
-# Moonlight/Apollo's virtual pad: ViGEm Xbox 360 (045e:028e, bcdDevice 0x0114)
+# Moonlight's virtual pad, an Xbox 360 pad (045e:028e) the streaming host makes: Apollo/Sunshine use ViGEm
+# (bcdDevice 0x0114, the default), Duo 1.6.1+ uses HIDMaestro, which reports 0x0110 (set SWITCH_PAD_STREAM to it)
 VIRTUAL_X360 = sdl_xinput_guid(0x045E, 0x028E, 0x0114)
+VIRTUAL_X360_DUO = sdl_xinput_guid(0x045E, 0x028E, 0x0110)
+VIRTUAL_PADS = (VIRTUAL_X360, VIRTUAL_X360_DUO)
 
 
 PRO_CONTROLLER, HANDHELD = 0, 4  # Eden's Settings::ControllerType
@@ -606,13 +609,13 @@ def desk_pad(conf):
     """The physical pad's GUID: SWITCH_PAD from the config, else the first connected XInput pad that isn't virtual."""
     if conf.get("SWITCH_PAD"):
         return conf["SWITCH_PAD"]
-    return next((g for _, _, g in xinput_pads() if g != VIRTUAL_X360), None)
+    return next((g for _, _, g in xinput_pads() if g not in VIRTUAL_PADS), None)
 
 
 def cmd_pads(args, conf):
     pads = xinput_pads()
     for slot, ids, guid in pads:
-        print(f"xinput {slot + 1}  {ids}  {guid}{'  (Moonlight virtual pad)' if guid == VIRTUAL_X360 else ''}")
+        print(f"xinput {slot + 1}  {ids}  {guid}{'  (Moonlight virtual pad)' if guid in VIRTUAL_PADS else ''}")
     print(f"pads: {len(pads)} connected")
 
 

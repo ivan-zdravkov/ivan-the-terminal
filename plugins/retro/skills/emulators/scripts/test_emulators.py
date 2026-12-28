@@ -145,6 +145,8 @@ class Controllers(unittest.TestCase):
         # SDL 2.32 reported this GUID (name CRC zeroed) for an Xbox Series pad (045e:0b12, version 0) via XInput
         self.assertEqual(emulators.sdl_xinput_guid(0x045E, 0x0B12, 0), "030000005e040000120b000000007801")
         self.assertEqual(emulators.VIRTUAL_X360, "030000005e0400008e02000014017801")
+        # read with `pads` inside a Duo 1.6.1 session (HIDMaestro Xbox 360 pad)
+        self.assertEqual(emulators.VIRTUAL_X360_DUO, "030000005e0400008e02000010017801")
 
     def test_eden_pro_controller_is_positional_and_flagged(self):
         guid = "030000005e040000120b000000007801"
